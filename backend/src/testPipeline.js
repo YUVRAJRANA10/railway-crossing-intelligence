@@ -9,7 +9,10 @@ const {
 
 const { analyzeTrainForCrossing } = require("./services/crossing.service");
 
-const { calculateClosureWindow } = require("./services/closure.service");
+const {
+    calculateClosureWindow,
+    mergeClosureWindows
+} = require("./services/closure.service");
 
 async function test() {
   try {
@@ -20,6 +23,7 @@ async function test() {
     console.log(`Station: ${stationData.station.name}`);
 
     console.log(`Trains found: ${stationData.trains.length}\n`);
+    const closureWindows = [];
 
     for (const train of stationData.trains) {
       const trainNumber = train.train.number;
@@ -55,20 +59,42 @@ async function test() {
           }`,
         );
 
-        if (closure) {
-          console.log(
-            `Estimated closure: ${closure.start.toLocaleTimeString()} → ${closure.end.toLocaleTimeString()}`,
-          );
-        } else {
-          console.log("Estimated closure: unavailable");
-        }
+    if (closure) {
+    closureWindows.push(closure);
+
+    console.log(
+        `Estimated closure: ${
+            closure.start.toLocaleTimeString()
+        } → ${
+            closure.end.toLocaleTimeString()
+        }`
+    );
+} else {
+    console.log(
+        "Estimated closure: unavailable"
+    );
+}
       } catch (error) {
         console.log(`⚠️ Could not process ${trainNumber}`);
       }
     }
 
-    console.log("\n--------------------------------");
-    console.log("✅ Complete pipeline test finished");
+    const mergedClosures =
+    mergeClosureWindows(closureWindows);
+
+console.log("\n================================");
+console.log("🚧 MERGED CLOSURE WINDOWS");
+console.log("================================");
+
+if (!mergedClosures.length) {
+    console.log("No closure windows available");
+} else {
+    for (const closure of mergedClosures) {
+        console.log(
+            `${closure.start.toLocaleTimeString()} → ${closure.end.toLocaleTimeString()}`
+        );
+    }
+}
   } catch (error) {
     console.error("\n❌ Pipeline test failed");
 
