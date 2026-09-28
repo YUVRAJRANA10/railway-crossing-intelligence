@@ -1,10 +1,8 @@
 const axios = require("axios");
-
 const API_KEY = process.env.RAILRADAR_API_KEY;
-
 const BASE_URL = "https://api.railradar.in/v1";
-
 const STATION = "LLU";
+
 
 async function getLiveStationBoard() {
     const response = await axios.get(
