@@ -1,13 +1,11 @@
 const express = require("express");
+
+const crossingRoutes = require("./routes/crossing.routes");
+
 const app = express();
 
-
 app.use(express.json());
-app.get("/api/health", (req, res) => {
-    res.json({
-        success: true,
-        message: "Railway Crossing Intelligence API is running"
-    });
-});
+
+app.use("/api/crossing", crossingRoutes);
 
 module.exports = app;
