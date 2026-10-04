@@ -1,7 +1,15 @@
 require("dotenv").config({
-  path: "../.env",
+  path: "../../.env",
 });
+console.log(
+  "API KEY LOADED:",
+  Boolean(process.env.RAILRADAR_API_KEY)
+);
 
+console.log(
+  "API KEY PREFIX:",
+  process.env.RAILRADAR_API_KEY?.slice(0, 6)
+);
 const {
   getLiveStationBoard,
   getLiveTrain,

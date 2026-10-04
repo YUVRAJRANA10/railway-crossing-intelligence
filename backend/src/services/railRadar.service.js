@@ -8,8 +8,8 @@ const API_KEY = process.env.RAILRADAR_API_KEY;
 const BASE_URL = "https://api.railradar.in/v1";
 const STATION = "LLU";
 
-const STATION_CACHE_TTL = 2 * 60 * 1000;
-const TRAIN_CACHE_TTL = 2 * 60 * 1000;
+const STATION_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
+const TRAIN_CACHE_TTL = 15 * 60 * 1000;   // 15 minutes
 
 
 function handleRailRadarError(error) {

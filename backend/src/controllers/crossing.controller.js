@@ -12,6 +12,9 @@ const {
 } = require("../services/closure.service");
 
 
+const UPCOMING_WINDOW_HOURS = 2;
+
+
 async function getCrossingStatus(req, res, next) {
 
   try {
@@ -19,8 +22,16 @@ async function getCrossingStatus(req, res, next) {
     // 1. Get station board
     const stationData = await getLiveStationBoard();
 
+    const now = new Date();
 
-    // 2. Process all trains in parallel
+    const windowEnd =
+      new Date(
+        now.getTime() +
+        UPCOMING_WINDOW_HOURS * 60 * 60 * 1000
+      );
+
+
+    // 2. Process trains in parallel
     const results = await Promise.all(
 
       stationData.trains.map(async (item) => {
@@ -29,26 +40,58 @@ async function getCrossingStatus(req, res, next) {
 
         try {
 
-          // Cache handles HIT / MISS / request deduplication
           const trainData =
             await getLiveTrain(trainNumber);
 
 
-          // Analyze train
           const crossingResult =
             analyzeTrainForCrossing(trainData);
 
 
-          // Calculate closure only if train affects crossing
-          let closure = null;
+          // We only care about trains
+          // that actually affect the crossing.
+          if (!crossingResult.affectsCrossing) {
 
-          if (crossingResult.affectsCrossing) {
-
-            closure =
-              calculateClosureWindow(
-                crossingResult.crossing
-              );
+            return null;
           }
+
+
+          const scheduledArrival =
+            crossingResult.crossing?.scheduledArrival;
+
+
+          if (!scheduledArrival) {
+            return null;
+          }
+
+
+          const arrivalTime =
+            new Date(scheduledArrival);
+
+
+          // Ignore invalid dates
+          if (isNaN(arrivalTime.getTime())) {
+            return null;
+          }
+
+
+          // Ignore trains that have already passed
+          if (arrivalTime < now) {
+            return null;
+          }
+
+
+          // Ignore trains outside our upcoming window
+          if (arrivalTime > windowEnd) {
+            return null;
+          }
+
+
+          // Calculate closure
+          const closure =
+            calculateClosureWindow(
+              crossingResult.crossing
+            );
 
 
           return {
@@ -62,42 +105,62 @@ async function getCrossingStatus(req, res, next) {
 
         } catch (error) {
 
-          // One train failing should not
-          // destroy the entire station response.
-
           console.error(
             `Failed to process train ${trainNumber}:`,
             error.message
           );
 
-          return {
-            train: trainNumber,
-            name: item.train.name,
-            status: "unavailable",
-            crossing: null,
-            closure: null,
-            error: error.message,
-          };
+          return null;
         }
+
       })
+    );
+
+
+    // Remove trains filtered out above
+    const upcomingTrains =
+      results.filter(Boolean);
+
+
+    // Sort by actual crossing arrival time
+    upcomingTrains.sort(
+      (a, b) =>
+        new Date(
+          a.crossing.crossing.scheduledArrival
+        ).getTime()
+        -
+        new Date(
+          b.crossing.crossing.scheduledArrival
+        ).getTime()
     );
 
 
     // 3. Send final response
     res.json({
+
       success: true,
+
       station: stationData.station,
-      trains: results,
+
+      generatedAt: now,
+
+      window: {
+        hours: UPCOMING_WINDOW_HOURS,
+        start: now,
+        end: windowEnd,
+      },
+
+      trains: upcomingTrains,
+
     });
 
 
   } catch (error) {
 
-    // Station-level failure
-    // goes to centralized error middleware.
-
     next(error);
+
   }
+
 }
 
 
