@@ -1,81 +1,106 @@
 const {
-    getLiveStationBoard,
-    getLiveTrain
+  getLiveStationBoard,
+  getLiveTrain,
 } = require("../services/railRadar.service");
 
 const {
-    analyzeTrainForCrossing
+  analyzeTrainForCrossing,
 } = require("../services/crossing.service");
 
 const {
-    calculateClosureWindow
+  calculateClosureWindow,
 } = require("../services/closure.service");
 
 
-async function getCrossingStatus(req, res) {
+async function getCrossingStatus(req, res, next) {
 
-    try {
+  try {
 
-        const stationData = await getLiveStationBoard();
+    // 1. Get station board
+    const stationData = await getLiveStationBoard();
 
-        const results = [];
 
-        for (const item of stationData.trains) {
+    // 2. Process all trains in parallel
+    const results = await Promise.all(
 
-            const trainNumber = item.train.number;
+      stationData.trains.map(async (item) => {
 
-            try {
+        const trainNumber = item.train.number;
 
-                const trainData = await getLiveTrain(trainNumber);
+        try {
 
-                const crossingResult =
-                    analyzeTrainForCrossing(trainData);
+          // Cache handles HIT / MISS / request deduplication
+          const trainData =
+            await getLiveTrain(trainNumber);
 
-                let closure = null;
 
-                if (crossingResult.affectsCrossing) {
+          // Analyze train
+          const crossingResult =
+            analyzeTrainForCrossing(trainData);
 
-                    closure = calculateClosureWindow(
-                        crossingResult.crossing
-                    );
-                }
 
-                results.push({
-                    train: trainNumber,
-                    name: item.train.name,
-                    status: trainData.status,
-                    crossing: crossingResult,
-                    closure
-                });
+          // Calculate closure only if train affects crossing
+          let closure = null;
 
-            } catch (error) {
+          if (crossingResult.affectsCrossing) {
 
-                console.error(
-                    `Failed to process train ${trainNumber}`,
-                    error.message
-                );
+            closure =
+              calculateClosureWindow(
+                crossingResult.crossing
+              );
+          }
 
-            }
+
+          return {
+            train: trainNumber,
+            name: item.train.name,
+            status: trainData.status,
+            crossing: crossingResult,
+            closure,
+          };
+
+
+        } catch (error) {
+
+          // One train failing should not
+          // destroy the entire station response.
+
+          console.error(
+            `Failed to process train ${trainNumber}:`,
+            error.message
+          );
+
+          return {
+            train: trainNumber,
+            name: item.train.name,
+            status: "unavailable",
+            crossing: null,
+            closure: null,
+            error: error.message,
+          };
         }
+      })
+    );
 
-        res.json({
-            success: true,
-            station: stationData.station,
-            trains: results
-        });
 
-    } catch (error) {
+    // 3. Send final response
+    res.json({
+      success: true,
+      station: stationData.station,
+      trains: results,
+    });
 
-        console.error("Crossing controller error:", error.message);
 
-        res.status(500).json({
-            success: false,
-            message: "Failed to get crossing status"
-        });
-    }
+  } catch (error) {
+
+    // Station-level failure
+    // goes to centralized error middleware.
+
+    next(error);
+  }
 }
 
 
 module.exports = {
-    getCrossingStatus
+  getCrossingStatus,
 };
