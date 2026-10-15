@@ -1,90 +1,94 @@
-const STATION = "LLU";
-
 function isTrainCancelled(trainData) {
-    return trainData.status === "cancelled";
+  return trainData.status === "cancelled";
 }
 
-function getCrossingFromRoute(trainData) {
-    return trainData.route?.find(
-        station => station.stationCode === STATION
-    );
+function getCrossingFromRoute(trainData, stationCode) {
+  return trainData.route?.find(
+    (station) => station.stationCode === stationCode
+  );
 }
 
 function getCrossingRelation(trainData, crossing) {
+  const currentSequence =
+    trainData.currentLocation?.sequence;
 
-    const currentSequence =
-        trainData.currentLocation?.sequence;
+  const crossingSequence =
+    crossing?.sequence;
 
-    const crossingSequence =
-        crossing?.sequence;
+  if (
+    currentSequence == null ||
+    crossingSequence == null
+  ) {
+    return "unknown";
+  }
 
-    if (
-        currentSequence == null ||
-        crossingSequence == null
-    ) {
-        return "unknown";
-    }
+  if (currentSequence < crossingSequence) {
+    return "upcoming";
+  }
 
-    if (currentSequence < crossingSequence) {
-        return "upcoming";
-    }
+  if (currentSequence === crossingSequence) {
+    return "at_crossing";
+  }
 
-    if (currentSequence === crossingSequence) {
-        return "at_crossing";
-    }
-
-    return "passed";
+  return "passed";
 }
 
-function analyzeTrainForCrossing(trainData) {
-
-    if (isTrainCancelled(trainData)) {
-        return {
-            affectsCrossing: false,
-            reason: "cancelled"
-        };
-    }
-
-    const crossing = getCrossingFromRoute(trainData);
-
-    if (!crossing) {
-        return {
-            affectsCrossing: false,
-            reason: "crossing_not_in_route"
-        };
-    }
-
-    const relation =
-        getCrossingRelation(
-            trainData,
-            crossing
-        );
-
- if (relation !== "upcoming") {
+function analyzeTrainForCrossing(trainData, stationCode) {
+  if (isTrainCancelled(trainData)) {
     return {
-        affectsCrossing: false,
-        reason: relation,
-        relation,
-        crossing
+      affectsCrossing: false,
+      reason: "cancelled",
     };
-}
+  }
 
-    if (crossing.status !== "upcoming") {
-        return {
-            affectsCrossing: false,
-            reason: "crossing_not_upcoming",
-            crossing
-        };
-    }
+  if (!stationCode) {
+    throw new Error(
+      "A station code is required to analyze a crossing"
+    );
+  }
 
+  const crossing = getCrossingFromRoute(
+    trainData,
+    stationCode
+  );
+
+  if (!crossing) {
     return {
-        affectsCrossing: true,
-        reason: "upcoming_train",
-        crossing,
-        relation
+      affectsCrossing: false,
+      reason: "crossing_not_in_route",
     };
+  }
+
+  const relation = getCrossingRelation(
+    trainData,
+    crossing
+  );
+
+  if (relation !== "upcoming") {
+    return {
+      affectsCrossing: false,
+      reason: relation,
+      relation,
+      crossing,
+    };
+  }
+
+  if (crossing.status !== "upcoming") {
+    return {
+      affectsCrossing: false,
+      reason: "crossing_not_upcoming",
+      crossing,
+    };
+  }
+
+  return {
+    affectsCrossing: true,
+    reason: "upcoming_train",
+    crossing,
+    relation,
+  };
 }
 
 module.exports = {
-    analyzeTrainForCrossing
+  analyzeTrainForCrossing,
 };

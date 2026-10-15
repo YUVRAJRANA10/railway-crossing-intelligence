@@ -1,42 +1,98 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const REPORT_TAGS = [
+  "GATE OPEN",
+  "GATE DOWN",
+  "TRAFFIC",
+  "TRAIN APPROACHING",
+  "OTHER",
+];
+
+const INITIAL_MESSAGES = [
+  {
+    id: 1,
+    type: "GATE OPEN",
+    text: "Gate is open right now.",
+    createdAt: "2026-10-12T15:05:00",
+    author: "Anonymous commuter",
+    isOwn: false,
+  },
+  {
+    id: 2,
+    type: "GATE DOWN",
+    text: "Gates just closed.",
+    createdAt: "2026-10-12T14:31:00",
+    author: "Anonymous commuter",
+    isOwn: false,
+  },
+  {
+    id: 3,
+    type: "TRAFFIC",
+    text: "Traffic moving slowly near the crossing.",
+    createdAt: "2026-10-12T14:28:00",
+    author: "Anonymous commuter",
+    isOwn: false,
+  },
+  {
+    id: 4,
+    type: "TRAIN APPROACHING",
+    text: "Gate was opened after the train passed.",
+    createdAt: "2026-10-12T14:25:00",
+    author: "Anonymous commuter",
+    isOwn: false,
+  },
+];
+
+function formatMessageTime(dateString) {
+  return new Date(dateString).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 function CommuterFlash() {
   const [isOpen, setIsOpen] = useState(false);
 
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      time: "3:05 PM",
-      type: "OPEN",
-      text: "Gate is open right now.",
-      side: "left",
-    },
-    {
-      id: 2,
-      time: "2:31 PM",
-      type: "GATE DOWN",
-      text: "Gates just closed.",
-      side: "right",
-    },
-    {
-      id: 3,
-      time: "2:28 PM",
-      type: "TRAFFIC",
-      text: "Traffic moving slowly near the crossing.",
-      side: "left",
-    },
-    {
-      id: 4,
-      time: "2:25 PM",
-      type: "TRAIN PASSED",
-      text: "Gate was opened after the train passed.",
-      side: "right",
-    },
-  ]);
+  const [messages, setMessages] = useState(INITIAL_MESSAGES);
 
   const [message, setMessage] = useState("");
 
-  const unreadCount = isOpen ? 0 : messages.length;
+  const [selectedTag, setSelectedTag] = useState("GATE OPEN");
+
+  const [lastReadMessageId, setLastReadMessageId] = useState(null);
+
+  const [error, setError] = useState("");
+
+  const messagesEndRef = useRef(null);
+
+  const unreadCount = isOpen
+    ? 0
+    : messages.filter(
+        (item) =>
+          lastReadMessageId === null ||
+          item.id > lastReadMessageId
+      ).length;
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    setLastReadMessageId(
+      messages.length > 0
+        ? Math.max(...messages.map((item) => item.id))
+        : lastReadMessageId
+    );
+  }, [isOpen, messages, lastReadMessageId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "end",
+      });
+    }
+  }, [messages, isOpen]);
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -44,36 +100,50 @@ function CommuterFlash() {
     const trimmedMessage = message.trim();
 
     if (!trimmedMessage) {
+      setError("Write a short observation before sending.");
+      return;
+    }
+
+    if (trimmedMessage.length > 140) {
+      setError("Your observation must be 140 characters or fewer.");
       return;
     }
 
     const newMessage = {
       id: Date.now(),
-      time: new Date().toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-      type: "OBSERVATION",
+      type: selectedTag,
       text: trimmedMessage,
-      side: "right",
+      createdAt: new Date().toISOString(),
+      author: "You · Anonymous",
+      isOwn: true,
     };
 
-    setMessages((current) => [
-      ...current,
-      newMessage,
-    ]);
+    setMessages((current) => [...current, newMessage]);
 
     setMessage("");
+    setError("");
+  };
+
+  const handleOpen = () => {
+    setIsOpen(true);
+  };
+
+  const handleClose = () => {
+    setIsOpen(false);
+    setLastReadMessageId(
+      messages.length > 0
+        ? Math.max(...messages.map((item) => item.id))
+        : lastReadMessageId
+    );
   };
 
   return (
     <>
       {/* Floating commuter flash button */}
-
       <button
         className="flash-fab"
-        onClick={() => setIsOpen(true)}
-        aria-label="Open commuter flash"
+        onClick={handleOpen}
+        aria-label={`Open commuter flash. ${unreadCount} unread messages`}
       >
         <span className="flash-fab-icon">💬</span>
 
@@ -84,84 +154,68 @@ function CommuterFlash() {
         )}
       </button>
 
-
       {/* Chat overlay */}
-
       {isOpen && (
         <div
           className="flash-overlay"
-          onClick={() => setIsOpen(false)}
+          onClick={handleClose}
         >
-
           <section
             className="flash-chat"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Commuter Flash"
             onClick={(event) => event.stopPropagation()}
           >
-
             {/* Header */}
-
             <header className="flash-chat-header">
-
               <button
                 className="flash-back"
-                onClick={() => setIsOpen(false)}
+                onClick={handleClose}
                 aria-label="Close commuter flash"
               >
                 ←
               </button>
 
               <div className="flash-chat-heading">
-
                 <div className="flash-chat-title">
                   COMMUTER FLASH
 
                   <span className="flash-live-status">
                     <span></span>
-                    LIVE
+                    DEMO
                   </span>
                 </div>
 
                 <div className="flash-chat-location">
                   LALRU • GATE 110 SPL
                 </div>
-
               </div>
-
             </header>
 
-
             {/* Conversation */}
-
             <div className="flash-chat-messages">
-
               <div className="flash-day-label">
-                TODAY
+                RECENT OBSERVATIONS
               </div>
 
               {messages.map((item) => (
                 <article
                   className={`flash-bubble-row ${
-                    item.side === "right"
-                      ? "sent"
-                      : "received"
+                    item.isOwn ? "sent" : "received"
                   }`}
                   key={item.id}
                 >
-
                   <div className="flash-message-wrapper">
-
                     <div className="flash-anonymous">
-                      Anonymous commuter
+                      {item.author}
                     </div>
 
                     <div
                       className={`flash-bubble ${
-                        item.side === "right"
-                          ? "sent"
-                          : "received"
+                        item.isOwn ? "sent" : "received"
                       }`}
                     >
-
                       <span className="flash-type">
                         {item.type}
                       </span>
@@ -169,37 +223,70 @@ function CommuterFlash() {
                       <span className="flash-text">
                         {item.text}
                       </span>
-
                     </div>
 
                     <div className="flash-time">
-                      {item.time}
+                      {formatMessageTime(item.createdAt)}
                     </div>
-
                   </div>
-
                 </article>
               ))}
 
+              <div ref={messagesEndRef} />
             </div>
 
-
             {/* Message composer */}
-
             <form
               className="flash-composer"
               onSubmit={handleSubmit}
             >
+              <div className="flash-composer-content">
+                <label
+                  className="flash-tag-label"
+                  htmlFor="flash-report-tag"
+                >
+                  OBSERVATION TYPE
+                </label>
 
-              <input
-                type="text"
-                value={message}
-                onChange={(event) =>
-                  setMessage(event.target.value)
-                }
-                placeholder="Report what you see..."
-                maxLength={140}
-              />
+                <select
+                  id="flash-report-tag"
+                  className="flash-tag-select"
+                  value={selectedTag}
+                  onChange={(event) =>
+                    setSelectedTag(event.target.value)
+                  }
+                >
+                  {REPORT_TAGS.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="text"
+                  value={message}
+                  onChange={(event) => {
+                    setMessage(event.target.value);
+                    setError("");
+                  }}
+                  placeholder="Report what you see..."
+                  maxLength={140}
+                  aria-label="Your observation"
+                />
+
+                <div className="flash-input-meta">
+                  <span>
+                    {message.length}/140 characters
+                  </span>
+                </div>
+
+                {error && (
+                  <div className="flash-error" role="alert">
+                    {error}
+                  </div>
+                )}
+              </div>
 
               <button
                 type="submit"
@@ -208,16 +295,12 @@ function CommuterFlash() {
               >
                 ↑
               </button>
-
             </form>
 
-
             <div className="flash-chat-footer">
-              Anonymous • No account required
+              Anonymous • Demo mode • Reports are not shared yet
             </div>
-
           </section>
-
         </div>
       )}
     </>
