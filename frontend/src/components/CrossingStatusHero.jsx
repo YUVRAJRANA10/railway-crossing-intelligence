@@ -1,22 +1,71 @@
 import { useEffect, useState } from "react";
 
-function CrossingStatusHero({ trains }) {
-  const [now, setNow] = useState(new Date());
+import {
+  getGateReports,
+  submitGateReport,
+  removeGateReport,
+} from "../services/crossingApi.js";
 
+function VoteIcon({ direction }) {
+  const path = direction === "down"
+    ? "M7 10v10m0-10 4-7a2 2 0 0 1 2 2l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 1H9a2 2 0 0 1-2-2m0-8H4v10h3"
+    : "M7 14V4m0 10-4 7a2 2 0 0 0 2 2l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-1H9a2 2 0 0 0-2 2m0 8H4V4h3";
+
+  return (
+    <svg className="vote-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d={path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function CrossingStatusHero({ trains, crossingId, user, predictionCycleId, predictedState, dataComplete = true, dataWarning }) {
+  const [now, setNow] = useState(new Date());
   const [myReport, setMyReport] = useState(null);
+  const [discrepancy, setDiscrepancy] = useState(null);
 
   const [reports, setReports] = useState({
     down: 0,
     open: 0,
   });
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(new Date());
-    }, 1000);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState(null);
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Load public counts and, when available, the user's own report.
+  useEffect(() => {
+    if (!crossingId) return;
+
+    let cancelled = false;
+
+    async function loadReports() {
+      try {
+        setReportError(null);
+
+        const response = await getGateReports(crossingId);
+
+        if (cancelled) return;
+
+        setReports(response.reports || { down: 0, open: 0 });
+        setMyReport(response.myReport ?? null);
+        setDiscrepancy(response.hasDiscrepancy ? response.discrepancyMessage : null);
+      } catch (error) {
+        if (!cancelled) setReportError(error.message);
+      }
+    }
+
+    loadReports();
+    const refreshTimer = window.setInterval(loadReports, 30_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+    };
+  }, [crossingId, user?.uid, predictionCycleId]);
 
   const getCrossingStatus = () => {
     if (!trains || trains.length === 0) {
@@ -25,15 +74,12 @@ function CrossingStatusHero({ trains }) {
         label: "NO ACTIVE CLOSURE",
         value: "OPEN",
         description:
-          "No estimated crossing closure in the next 2 hours.",
-        windowKey: "no-upcoming-closure",
+          "No closure is expected in the next two hours.",
       };
     }
 
-    const activeClosure = trains.find((train) => {
-      if (!train.closure) {
-        return false;
-      }
+    const activeTrains = trains.filter((train) => {
+      if (!train.closure) return false;
 
       const start = new Date(train.closure.start);
       const end = new Date(train.closure.end);
@@ -41,13 +87,15 @@ function CrossingStatusHero({ trains }) {
       return now >= start && now <= end;
     });
 
-    if (activeClosure) {
-      const start = new Date(activeClosure.closure.start);
-      const end = new Date(activeClosure.closure.end);
+    if (activeTrains.length > 0) {
+      // Find latest closure end across all currently active overlapping closures
+      const latestEnd = new Date(
+        Math.max(...activeTrains.map((t) => new Date(t.closure.end).getTime()))
+      );
 
       const remainingSeconds = Math.max(
         0,
-        Math.floor((end - now) / 1000)
+        Math.floor((latestEnd - now) / 1000)
       );
 
       const minutes = String(
@@ -58,46 +106,39 @@ function CrossingStatusHero({ trains }) {
         remainingSeconds % 60
       ).padStart(2, "0");
 
+      const trainLabels = activeTrains.map((t) => t.train).join(", ");
+
       return {
         type: "closed",
         label: "ESTIMATED CLOSED",
         value: `${minutes}:${seconds}`,
         description:
-          `Based on the estimated closure window for train ${activeClosure.train}.`,
-        windowKey: `${start.getTime()}-${end.getTime()}`,
+          activeTrains.length > 1
+            ? `Continuous closure for ${activeTrains.length} overlapping trains (${trainLabels}).`
+            : `Based on the estimated closure window for train ${activeTrains[0].train}.`,
       };
     }
 
     const nextTrain = trains[0];
+    const nextArrival =
+      nextTrain?.estimatedArrival ||
+      nextTrain?.crossing?.crossing?.estimatedArrival ||
+      nextTrain?.crossing?.crossing?.scheduledArrival;
 
-    if (nextTrain?.crossing?.crossing?.scheduledArrival) {
-      const arrival = new Date(
-        nextTrain.crossing.crossing.scheduledArrival
-      );
+    if (nextArrival) {
+      const arrival = new Date(nextArrival);
 
       const minutesUntil = Math.floor(
         (arrival - now) / 60000
       );
 
       if (minutesUntil <= 10 && minutesUntil >= 0) {
-        const closureStart = nextTrain.closure?.start
-          ? new Date(nextTrain.closure.start)
-          : null;
-
-        const closureEnd = nextTrain.closure?.end
-          ? new Date(nextTrain.closure.end)
-          : null;
-
         return {
           type: "closing",
           label: "CLOSING SOON",
-          value: `${Math.max(minutesUntil, 0)} MIN`,
+          value: `${minutesUntil} MIN`,
           description:
             `Train ${nextTrain.train} is approaching the crossing.`,
-          windowKey:
-            closureStart && closureEnd
-              ? `${closureStart.getTime()}-${closureEnd.getTime()}`
-              : `train-${nextTrain.train}`,
         };
       }
     }
@@ -106,65 +147,58 @@ function CrossingStatusHero({ trains }) {
       type: "clear",
       label: "CLEAR",
       value: "OPEN",
-      description:
-        "No active estimated closure at this moment.",
-      windowKey: "no-active-closure",
+      description: "No closure is currently expected.",
     };
   };
 
-  const status = getCrossingStatus();
+  const calculatedStatus = getCrossingStatus();
+  const status = !dataComplete
+    ? {
+        type: predictedState === "CLOSED" ? "closed" : "clear",
+        label: predictedState === "CLOSED" ? "LAST CONFIRMED CLOSED" : "LAST CONFIRMED OPEN",
+        value: predictedState || "UNKNOWN",
+        description: dataWarning || "Live train information is incomplete.",
+      }
+    : predictedState === "CLOSED" && calculatedStatus.type !== "closed"
+    ? { ...calculatedStatus, type: "closed", label: "ESTIMATED CLOSED", value: "CLOSED" }
+    : calculatedStatus;
   const nextTrain = trains?.[0];
 
-  const [reportingWindow, setReportingWindow] = useState(
-    status.windowKey
-  );
-
-  useEffect(() => {
-    if (reportingWindow === status.windowKey) {
+  async function handleReport(type) {
+    if (!user) {
+      setReportError("Sign in with Google to submit a gate report.");
       return;
     }
 
-    setReportingWindow(status.windowKey);
-    setMyReport(null);
-    setReports({
-      down: 0,
-      open: 0,
-    });
-  }, [reportingWindow, status.windowKey]);
+    if (reportLoading) return;
 
-  const handleReport = (type) => {
-    if (myReport === type) {
-      setReports((current) => ({
-        ...current,
-        [type]: Math.max(0, current[type] - 1),
-      }));
+    setReportLoading(true);
+    setReportError(null);
 
-      setMyReport(null);
-      return;
-    }
-
-    setReports((current) => {
-      const updated = { ...current };
-
-      if (myReport) {
-        updated[myReport] = Math.max(
-          0,
-          updated[myReport] - 1
-        );
+    try {
+      if (myReport === type) {
+        await removeGateReport(crossingId);
+        setMyReport(null);
+      } else {
+        await submitGateReport(crossingId, type);
+        setMyReport(type);
       }
 
-      updated[type] += 1;
-
-      return updated;
-    });
-
-    setMyReport(type);
-  };
+      const response = await getGateReports(crossingId);
+      setReports(response.reports || { down: 0, open: 0 });
+      setMyReport(response.myReport ?? null);
+      setDiscrepancy(response.hasDiscrepancy ? response.discrepancyMessage : null);
+    } catch (error) {
+      setReportError(error.message);
+    } finally {
+      setReportLoading(false);
+    }
+  }
 
   return (
     <section className={`status-hero ${status.type}`}>
       <div className="status-top-row">
-        <span>SYSTEM STATUS</span>
+        <span>CROSSING STATUS</span>
 
         <span className="status-label">
           <span className="status-indicator"></span>
@@ -196,52 +230,82 @@ function CrossingStatusHero({ trains }) {
         </div>
       </div>
 
-      <p className="status-description">
-        {status.description}
-      </p>
+      <p className="status-description">{status.description}</p>
+
+      {!dataComplete && (
+        <div className="report-discrepancy" role="status">{dataWarning || "Live data is incomplete; showing the last confirmed prediction."}</div>
+      )}
 
       <div className="verification-row">
         <button
+          type="button"
           className={`verify-button positive ${
             myReport === "down" ? "selected" : ""
           }`}
           onClick={() => handleReport("down")}
+          disabled={reportLoading}
           aria-pressed={myReport === "down"}
         >
-          👍 {myReport === "down" ? "Reported Gate Down ✓" : "Gate Down"}
+          <VoteIcon direction="down" />
+          <span>{myReport === "down" ? "Reported Gate Down" : "Gate Down"}</span>
+          {myReport === "down" && <span className="vote-check" aria-label="Selected">✓</span>}
         </button>
 
         <button
+          type="button"
           className={`verify-button negative ${
             myReport === "open" ? "selected" : ""
           }`}
           onClick={() => handleReport("open")}
+          disabled={reportLoading}
           aria-pressed={myReport === "open"}
         >
-          👎 {myReport === "open" ? "Reported Gate Open ✓" : "Gate Open"}
+          <VoteIcon direction="up" />
+          <span>{myReport === "open" ? "Reported Gate Open" : "Gate Open"}</span>
+          {myReport === "open" && <span className="vote-check" aria-label="Selected">✓</span>}
         </button>
       </div>
 
       <div className="crowd-summary">
-        <div className="crowd-title">
-          COMMUTER REPORTS
-        </div>
+        <div className="crowd-title">COMMUTER REPORTS</div>
 
         <div className="crowd-counts">
-          <span>👍 {reports.down} Gate Down</span>
-          <span>👎 {reports.open} Gate Open</span>
+          <span><VoteIcon direction="down" /> {reports.down} Gate Down</span>
+          <span><VoteIcon direction="up" /> {reports.open} Gate Open</span>
         </div>
 
-        {myReport && (
+        {discrepancy && (
+          <div className="report-discrepancy" role="alert">
+            {discrepancy} Reports in this cycle may reflect a gate state that differs from the railway estimate.
+          </div>
+        )}
+
+        {myReport && user && (
           <div className="my-report-note">
-            Your report is selected. Tap again to remove it.
+            Your report is saved. Tap again to remove it.
+          </div>
+        )}
+
+        {!user && (
+          <div className="my-report-note">
+            Sign in with Google to report the gate status.
+          </div>
+        )}
+
+        {reportLoading && (
+          <div className="my-report-note">Saving report...</div>
+        )}
+
+        {reportError && (
+          <div className="my-report-note" role="alert">
+            {reportError}
           </div>
         )}
       </div>
 
       <div className="status-footnote">
         <span>●</span>
-        Prediction based on live railway movement data
+        Crossing status is estimated from train movement information
       </div>
     </section>
   );

@@ -4,6 +4,14 @@ function errorHandler(err, req, res, next) {
 
     const status = err.status || 500;
 
+    if (err.code === 11000) {
+        return res.status(409).json({
+            success: false,
+            message: "Your gate report could not be saved because a duplicate report was detected. Refresh and try again.",
+            source: "database"
+        });
+    }
+
     if (status === 429) {
 
         return res.status(429).json({
@@ -24,7 +32,7 @@ function errorHandler(err, req, res, next) {
 
     return res.status(status).json({
         success: false,
-        message: "Something went wrong",
+        message: status >= 500 ? "Something went wrong. Please try again shortly." : err.message,
         source: err.source || "server"
     });
 }

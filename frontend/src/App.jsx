@@ -1,82 +1,250 @@
-import { useEffect, useState } from "react";
-import CommuterFlash from "./components/CommuterFlash.jsx";
-import { getCrossingStatus } from "./services/crossingApi.js";
+import { useEffect, useRef, useState } from "react";
+import { onAuthStateChanged } from "firebase/auth";
 
+import { auth } from "./firebase.js";
+
+import CommuterFlash from "./components/CommuterFlash.jsx";
 import CrossSenseHeader from "./components/CrossSenseHeader.jsx";
 import CrossingStatusHero from "./components/CrossingStatusHero.jsx";
 import ChronoStream from "./components/ChronoStream.jsx";
 
+import {
+  getCrossings,
+  getCrossingStatus,
+} from "./services/crossingApi.js";
+
 import "./App.css";
 
 function App() {
+  // Authentication state
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  // Crossing state
+  const [crossings, setCrossings] = useState([]);
+  const [selectedCrossingId, setSelectedCrossingId] = useState("");
+
+  // Crossing status state
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const hasStatus = useRef(false);
 
+  // Restore the Firebase authentication session.
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const response = await getCrossingStatus();
-
-        setData(response);
-      } catch (error) {
-        setError(error.message);
-      } finally {
-        setLoading(false);
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (currentUser) => {
+        setUser(currentUser);
+        setAuthReady(true);
+      },
+      (authError) => {
+        console.error("Authentication state error:", authError);
+        setAuthReady(true);
       }
-    };
+    );
 
-    fetchData();
+    return unsubscribe;
   }, []);
 
-  if (loading) {
+  // Load available crossings from MongoDB.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadCrossings() {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const crossingList = await getCrossings();
+
+        if (cancelled) return;
+
+        setCrossings(crossingList);
+
+        if (!crossingList || crossingList.length === 0) {
+          throw new Error("No active railway crossings are available.");
+        }
+
+        setSelectedCrossingId((currentId) => {
+          const stillExists = crossingList.some(
+            (crossing) => crossing._id === currentId
+          );
+
+          return stillExists ? currentId : crossingList[0]._id;
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || "Failed to load railway crossings.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadCrossings();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Refresh status periodically. RailRadar responses remain served from the
+  // backend's existing 15-minute cache, so this does not raise provider usage.
+  useEffect(() => {
+    if (!selectedCrossingId) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadCrossingStatus() {
+      try {
+        const response = await getCrossingStatus(selectedCrossingId);
+        if (!cancelled) {
+          setData(response);
+          setError(null);
+          hasStatus.current = true;
+        }
+      } catch (err) {
+        if (!cancelled && !hasStatus.current) {
+          setError(err.message || "Failed to load crossing status.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadCrossingStatus();
+    const refreshTimer = window.setInterval(loadCrossingStatus, 60_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+    };
+  }, [selectedCrossingId]);
+
+  // Wait until Firebase restores the user's session.
+  if (!authReady) {
     return (
       <main className="app-shell">
         <div className="loading-screen">
           <div className="loading-dot"></div>
-          CONNECTING TO CROS﻿SSENSE...
+          INITIALIZING CROSSSENSE...
         </div>
       </main>
     );
   }
 
+  // Show the dashboard loading state.
+  if (loading) {
+    return (
+      <main className="app-shell">
+        <div className="loading-screen">
+          <div className="loading-dot"></div>
+          CONNECTING TO CROSSSENSE...
+        </div>
+      </main>
+    );
+  }
+
+  // Show connection errors.
   if (error) {
     return (
       <main className="app-shell">
         <div className="error-screen">
           <div className="error-icon">!</div>
 
-          <h1>RAILRADAR OFFLINE</h1>
+          <h1>CROSSSENSE CONNECTION ERROR</h1>
 
           <p>{error}</p>
+
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </button>
         </div>
       </main>
     );
   }
 
+  if (!data || !data.crossing) {
+    return null;
+  }
+
+  const activeCrossing = data.crossing;
+
+  // Use the database ID consistently for reports and messages.
+  const crossingId = activeCrossing._id || activeCrossing.id;
+
   return (
     <main className="app-shell">
       <div className="dashboard">
+        {/* Header with Google sign-in / user account */}
+        <CrossSenseHeader user={user} />
 
-        <CrossSenseHeader />
-
+        {/* Current crossing information */}
         <div className="location-label">
-          <span>LALRU</span>
+          <span>{activeCrossing.name.toUpperCase()}</span>
           <span>•</span>
-          <span>GATE 110 SPL</span>
+          <span>GATE {activeCrossing.gateNumber}</span>
           <span>•</span>
-          <span>LLU</span>
+          <span>{data.station?.code || "STATION"}</span>
         </div>
 
-        <CrossingStatusHero
-          trains={data.trains}
-        />
+        {/* Crossing selector appears when multiple crossings exist */}
+        {crossings.length > 1 && (
+          <div className="crossing-selector">
+            <label htmlFor="crossing-select">
+              Select crossing:
+            </label>
 
-        <ChronoStream
-          trains={data.trains}
-        />
-        <CommuterFlash />
+            <select
+              id="crossing-select"
+              value={selectedCrossingId}
+              onChange={(event) =>
+                setSelectedCrossingId(event.target.value)
+              }
+            >
+              {crossings.map((crossing) => (
+                <option
+                  key={crossing._id}
+                  value={crossing._id}
+                >
+                  {crossing.name} — Gate {crossing.gateNumber}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
+        <div className="dashboard-grid">
+          {/* Estimated crossing status and community reports */}
+          <CrossingStatusHero
+            trains={data.trains || []}
+            crossingId={crossingId}
+            user={user}
+            predictionCycleId={data.predictionCycleId}
+            predictedState={data.predictedState}
+            dataComplete={data.dataComplete}
+            dataWarning={data.dataWarning}
+          />
+
+          {/* Train timeline */}
+          <ChronoStream trains={data.trains || []} />
+        </div>
+
+        {/* Public commuter feed */}
+        <CommuterFlash
+          crossingId={crossingId}
+          crossingName={activeCrossing.name}
+          gateNumber={activeCrossing.gateNumber}
+          user={user}
+        />
       </div>
     </main>
   );

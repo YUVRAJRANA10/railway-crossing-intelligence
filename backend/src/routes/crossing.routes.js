@@ -6,13 +6,18 @@ const {
   createCrossing,
 } = require("../controllers/crossing.controller");
 
+const { requireAuth } = require("../middleware/auth.middleware");
+
 const router = express.Router();
 
-// Crossing registry.
+// Public: list active crossings.
 router.get("/list", getAllCrossings);
-router.post("/", createCrossing);
 
-// Prediction for a specific crossing.
+// Admin-only: create a new crossing record.
+// Protected by requireAuth + server-side admin UID allowlist (see controller).
+router.post("/", requireAuth, createCrossing);
+
+// Public: live prediction for a specific crossing.
 router.get("/:crossingId/status", getCrossingStatus);
 
 module.exports = router;

@@ -22,12 +22,33 @@ bower_components/
 /server/.env
 /client/.env
 
+# Vite frontend env files
+frontend/.env
+frontend/.env.local
+frontend/.env.production
+frontend/.env.production.local
+
+# Backend env files
+backend/.env
+backend/.env.local
+
+# ------------------------------------------------------------------------------
+# Firebase service account and other secret credential files
+# Never commit private keys, service accounts, or OAuth credentials.
+# ------------------------------------------------------------------------------
+backend/secrets/
+**/firebase-service-account.json
+**/service-account*.json
+**/*-credentials.json
+**/*-key.json
+
 # ------------------------------------------------------------------------------
 # Production Builds (Generated frontend build artifacts)
 # ------------------------------------------------------------------------------
 /client/build/
 /client/dist/
 /client/out/
+frontend/dist/
 
 # ------------------------------------------------------------------------------
 # Logs and Caches

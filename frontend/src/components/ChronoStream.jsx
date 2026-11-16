@@ -5,10 +5,10 @@ function ChronoStream({ trains }) {
         <div className="section-header">
           <div className="section-title">
             <span className="section-icon">⌁</span>
-            <span>CHRONO STREAM — 2HR WINDOW</span>
+            <span>UPCOMING TRAINS</span>
           </div>
 
-          <span className="section-meta">NO TRAINS</span>
+        <span className="section-meta">NEXT 2 HOURS</span>
         </div>
 
         <div className="empty-stream">
@@ -23,10 +23,10 @@ function ChronoStream({ trains }) {
       <div className="section-header">
         <div className="section-title">
           <span className="section-icon">⌁</span>
-          <span>CHRONO STREAM — 2HR WINDOW</span>
+          <span>UPCOMING TRAINS</span>
         </div>
 
-        <span className="section-meta">UPCOMING</span>
+        <span className="section-meta">NEXT 2 HOURS</span>
       </div>
 
       <div className="timeline">
@@ -34,10 +34,12 @@ function ChronoStream({ trains }) {
           const crossing =
             item.crossing?.crossing;
 
-          const arrival =
-            crossing?.scheduledArrival
-              ? new Date(crossing.scheduledArrival)
-              : null;
+          const rawArrival =
+            item.estimatedArrival ||
+            crossing?.estimatedArrival ||
+            crossing?.scheduledArrival;
+
+          const arrival = rawArrival ? new Date(rawArrival) : null;
 
           const closureStart =
             item.closure?.start
@@ -112,12 +114,6 @@ function ChronoStream({ trains }) {
                 </div>
               </div>
 
-              <button
-                className="notify-button"
-                title="Coming soon"
-              >
-                🔔
-              </button>
             </div>
           );
         })}

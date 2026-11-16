@@ -25,11 +25,15 @@ function TrainCard({ train }) {
           : " ✅ Does not affect crossing"}
       </p>
 
-      {train.crossing?.crossing?.scheduledArrival && (
+      {(train.estimatedArrival ||
+        train.crossing?.crossing?.estimatedArrival ||
+        train.crossing?.crossing?.scheduledArrival) && (
         <p>
           🚆 Expected at crossing:{" "}
           {formatDateTime(
-            train.crossing.crossing.scheduledArrival
+            train.estimatedArrival ||
+              train.crossing?.crossing?.estimatedArrival ||
+              train.crossing?.crossing?.scheduledArrival
           )}
         </p>
       )}
