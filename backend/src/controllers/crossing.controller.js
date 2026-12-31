@@ -3,14 +3,22 @@ const mongoose = require("mongoose");
 const Crossing = require("../models/Crossing");
 
 const {
-  getLiveStationBoard,
-  getLiveTrain,
+  getLiveStationBoardWithMeta,
+  getLiveTrainWithMeta,
+  getRailRadarQuotaSummary,
+  updateStationBoardCacheTtl,
 } = require("../services/railRadar.service");
 
 const {
   analyzeTrainForCrossing,
   selectCrossingArrival,
 } = require("../services/crossing.service");
+
+const {
+  analyzeBoardItem,
+  shouldFetchLiveTrain,
+  computeStationBoardTtl,
+} = require("../services/adaptiveTtl.service");
 
 const {
   calculateClosureWindow,
@@ -55,7 +63,7 @@ async function findCrossingById(crossingId) {
   return crossing;
 }
 
-// Get the prediction for a selected crossing.
+// Get the prediction for a selected crossing using board-first + adaptive TTL.
 async function getCrossingStatus(req, res, next) {
   try {
     const crossingId = req.params.crossingId;
@@ -64,25 +72,36 @@ async function getCrossingStatus(req, res, next) {
 
     const stationCode = crossing.dataSource.stationCode;
 
-    // Get the station board for this crossing's configured source.
-    const stationData = await getLiveStationBoard(stationCode);
+    // Check remaining quota to enable automatic Budget Mode when <= 20% remains.
+    const quotaSummary = await getRailRadarQuotaSummary();
+    const budgetMode = quotaSummary.budgetMode;
+
+    // 1. Fetch station board (1 RailRadar call on cache miss; 0 on L1/L2 hit).
+    const stationMeta = await getLiveStationBoardWithMeta(stationCode);
+    const stationData = stationMeta.value;
 
     if (!stationData || !stationData.station || !Array.isArray(stationData.trains)) {
-      const error = new Error("RailRadar returned incomplete station data; the current prediction was preserved.");
+      const error = new Error(
+        "RailRadar returned incomplete station data; the current prediction was preserved."
+      );
       error.status = 503;
       error.source = "RailRadar";
       throw error;
     }
 
     const now = new Date();
-
     const windowEnd = new Date(
-      now.getTime() +
-        UPCOMING_WINDOW_HOURS * 60 * 60 * 1000
+      now.getTime() + UPCOMING_WINDOW_HOURS * 60 * 60 * 1000
     );
 
-    // Fetch and analyze the trains concurrently.
+    // 2. Analyze every board item locally first; call /trains/:num/live only when warranted.
     let failedTrainCount = 0;
+    let liveTrainCallsMade = 0;
+    let anyStaleData = Boolean(stationMeta.isStale);
+    let oldestFetchedAt = stationMeta.fetchedAt
+      ? new Date(stationMeta.fetchedAt)
+      : now;
+
     const results = await Promise.all(
       stationData.trains.map(async (item) => {
         const trainNumber = item?.train?.number;
@@ -93,18 +112,67 @@ async function getCrossingStatus(req, res, next) {
         }
 
         try {
-          const trainData = await getLiveTrain(trainNumber);
-
-          if (!trainData || !Array.isArray(trainData.route)) {
-            failedTrainCount += 1;
-            return null;
-          }
-
-          const crossingResult = analyzeTrainForCrossing(
-            trainData,
+          const boardResult = analyzeBoardItem(item, stationCode, now);
+          const fetchDecision = shouldFetchLiveTrain(item, now, {
+            budgetMode,
+            boardAnalysis: boardResult,
             stationCode,
-            { stationItem: item, stationLive: item.live }
-          );
+          });
+
+          let crossingResult = boardResult;
+          let trainStatus = item?.live?.type || item?.train?.status || "running";
+          let dataOrigin = "station_board";
+
+          if (fetchDecision.fetch) {
+            try {
+              const trainMeta = await getLiveTrainWithMeta(trainNumber, {
+                ttlMs: fetchDecision.ttlMs,
+              });
+
+              if (trainMeta.source === "fresh") {
+                liveTrainCallsMade += 1;
+              }
+              if (trainMeta.isStale) {
+                anyStaleData = true;
+              }
+              if (
+                trainMeta.fetchedAt &&
+                new Date(trainMeta.fetchedAt) < oldestFetchedAt
+              ) {
+                oldestFetchedAt = new Date(trainMeta.fetchedAt);
+              }
+
+              const trainData = trainMeta.value;
+              if (trainData && Array.isArray(trainData.route)) {
+                crossingResult = analyzeTrainForCrossing(
+                  trainData,
+                  stationCode,
+                  { stationItem: item, stationLive: item.live }
+                );
+                trainStatus = trainData.status || trainStatus;
+                dataOrigin = "live_train";
+              } else if (!boardResult.affectsCrossing) {
+                failedTrainCount += 1;
+                return null;
+              }
+            } catch (liveErr) {
+              // If live-train fetch fails but the station board already has a usable ETA,
+              // gracefully degrade to board data instead of dropping the train.
+              if (boardResult.affectsCrossing && boardResult.arrivalInfo?.arrivalTime) {
+                anyStaleData = true;
+                console.warn(
+                  `Falling back to station board for train ${trainNumber}: ${liveErr.message}`
+                );
+              } else {
+                failedTrainCount += 1;
+                console.error(
+                  `Failed to process train ${trainNumber}:`,
+                  liveErr.message
+                );
+                return null;
+              }
+            }
+          }
 
           if (!crossingResult.affectsCrossing) {
             return null;
@@ -115,7 +183,6 @@ async function getCrossingStatus(req, res, next) {
             selectCrossingArrival(crossingResult.crossing, {
               stationItem: item,
               stationLive: item.live,
-              trainData,
             });
 
           if (!arrivalInfo?.arrivalTime) {
@@ -123,20 +190,16 @@ async function getCrossingStatus(req, res, next) {
           }
 
           const arrivalTime = arrivalInfo.arrivalTime;
-
           if (isNaN(arrivalTime.getTime())) {
             return null;
           }
 
           const closure = calculateClosureWindow(arrivalTime);
-
           if (!closure) {
             return null;
           }
 
-          // Ignore trains whose closure window has completely elapsed.
-          // This keeps trains whose arrival was just recorded (e.g. 30 seconds ago)
-          // visible during their active +2 min clearance window.
+          // Keep trains whose arrival was just recorded visible during their +2 min clearance window.
           if (closure.end < now) {
             return null;
           }
@@ -157,11 +220,12 @@ async function getCrossingStatus(req, res, next) {
           return {
             train: trainNumber,
             name: item.train.name,
-            status: trainData.status,
+            status: trainStatus,
             crossing: crossingResult,
             closure,
             estimatedArrival: arrivalIso,
             arrivalSource: arrivalInfo.source,
+            dataOrigin,
           };
         } catch (error) {
           failedTrainCount += 1;
@@ -169,7 +233,6 @@ async function getCrossingStatus(req, res, next) {
             `Failed to process train ${trainNumber}:`,
             error.message
           );
-
           return null;
         }
       })
@@ -194,7 +257,21 @@ async function getCrossingStatus(req, res, next) {
       return timeA - timeB;
     });
 
-    // Merge overlapping closure windows to accurately account for multi-train closures
+    // 3. Recompute adaptive station-board TTL from the actual upcoming trains.
+    const { tier: ttlTier, ttlMs: adaptiveBoardTtlMs } = computeStationBoardTtl(
+      upcomingTrains,
+      now,
+      { budgetMode }
+    );
+
+    if (
+      stationMeta.source === "fresh" ||
+      Math.abs((stationMeta.ttlMs || 0) - adaptiveBoardTtlMs) > 60 * 1000
+    ) {
+      await updateStationBoardCacheTtl(stationCode, adaptiveBoardTtlMs);
+    }
+
+    // Merge overlapping closure windows to accurately account for multi-train closures.
     const closureWindows = upcomingTrains
       .map((item) => item.closure)
       .filter(Boolean);
@@ -213,7 +290,13 @@ async function getCrossingStatus(req, res, next) {
         now <= new Date(item.closure.end)
     );
 
-    const dataComplete = failedTrainCount === 0;
+    const ageSeconds = Math.max(
+      0,
+      Math.floor((now.getTime() - oldestFetchedAt.getTime()) / 1000)
+    );
+    const ageMinutes = Math.max(1, Math.round(ageSeconds / 60));
+
+    const dataComplete = failedTrainCount === 0 && !anyStaleData;
     const cycleResult = dataComplete
       ? await syncPredictionCycle(crossing._id, {
           activeClosure: activeClosureBlock,
@@ -222,6 +305,12 @@ async function getCrossingStatus(req, res, next) {
         })
       : { cycle: await getActiveCycle(crossing._id), transitioned: false };
     const { cycle: activeCycle } = cycleResult;
+
+    const dataWarning = dataComplete
+      ? null
+      : anyStaleData
+      ? `Showing last known railway data (${ageMinutes} min old) while live data refreshes.`
+      : "Train information is incomplete. The last confirmed prediction is being shown.";
 
     res.json({
       success: true,
@@ -241,9 +330,19 @@ async function getCrossingStatus(req, res, next) {
       predictionCycleId: activeCycle.cycleId,
       predictedState: activeCycle.state,
       dataComplete,
-      dataWarning: dataComplete
-        ? null
-        : "Train information is incomplete. The last confirmed prediction is being shown.",
+      dataWarning,
+
+      freshness: {
+        lastUpdatedAt: oldestFetchedAt.toISOString(),
+        ageSeconds,
+        isStale: anyStaleData,
+        cacheSource: stationMeta.source,
+        ttlTier,
+        nextRefreshTtlSeconds: Math.round(adaptiveBoardTtlMs / 1000),
+        liveTrainCallsMade,
+        totalBoardTrains: stationData.trains.length,
+        budgetMode,
+      },
 
       window: {
         hours: UPCOMING_WINDOW_HOURS,

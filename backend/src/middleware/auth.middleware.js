@@ -1,20 +1,56 @@
 const { initializeApp, cert, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
+const fs = require("fs");
 const path = require("path");
 
-const serviceAccountPath = path.resolve(
-  __dirname,
-  "../../secrets/firebase-service-account.json",
-);
+function loadFirebaseServiceAccount() {
+  // 1. Prefer raw JSON from environment (recommended for Azure App Service / cloud hosting).
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    } catch {
+      throw new Error(
+        "FIREBASE_SERVICE_ACCOUNT_JSON is set but is not valid JSON."
+      );
+    }
+  }
 
-const serviceAccount = require(serviceAccountPath);
+  // 2. Support base64-encoded service account JSON (avoids newline-escaping issues).
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
+    try {
+      const decoded = Buffer.from(
+        process.env.FIREBASE_SERVICE_ACCOUNT_BASE64,
+        "base64"
+      ).toString("utf8");
+      return JSON.parse(decoded);
+    } catch {
+      throw new Error(
+        "FIREBASE_SERVICE_ACCOUNT_BASE64 is set but could not be decoded as valid JSON."
+      );
+    }
+  }
+
+  // 3. Local development fallback: gitignored service account file on disk.
+  const serviceAccountPath = path.resolve(
+    __dirname,
+    "../../secrets/firebase-service-account.json"
+  );
+
+  if (fs.existsSync(serviceAccountPath)) {
+    return require(serviceAccountPath);
+  }
+
+  throw new Error(
+    "Firebase Admin credentials missing. Set FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_SERVICE_ACCOUNT_BASE64) in environment variables, or provide backend/secrets/firebase-service-account.json locally."
+  );
+}
 
 // Initialize Firebase Admin only once.
 const firebaseApp =
   getApps().length > 0
     ? getApps()[0]
     : initializeApp({
-        credential: cert(serviceAccount),
+        credential: cert(loadFirebaseServiceAccount()),
       });
 
 // Verify Firebase ID tokens.

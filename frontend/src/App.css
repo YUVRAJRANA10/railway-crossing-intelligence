@@ -500,6 +500,10 @@ body {
   color: #4edea3;
 }
 
+.status-footnote span.dot-stale {
+  color: #f5b942;
+}
+
 
 /* =========================================================
    LOADING / ERROR

@@ -232,6 +232,7 @@ function App() {
             predictedState={data.predictedState}
             dataComplete={data.dataComplete}
             dataWarning={data.dataWarning}
+            freshness={data.freshness}
           />
 
           {/* Train timeline */}

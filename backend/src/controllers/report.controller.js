@@ -3,9 +3,48 @@ const mongoose = require("mongoose");
 const Crossing = require("../models/Crossing");
 const GateReport = require("../models/GateReport");
 const { getActiveCycle } = require("../services/predictionCycle.service");
+const {
+  getLiveStationBoardWithMeta,
+  getRailRadarQuotaSummary,
+} = require("../services/railRadar.service");
 
 const VALID_TYPES = ["down", "open"];
 const CONFLICT_THRESHOLD = 5;
+const CROWD_REFRESH_THRESHOLD = 3;
+const CROWD_REFRESH_COOLDOWN_MS = 10 * 60 * 1000;
+
+// In-memory throttle so crowd disagreement can trigger at most 1 early refresh per 10 min per crossing.
+const lastCrowdRefreshAt = new Map();
+
+async function maybeTriggerCrowdRefresh(crossing, predictedState, reports) {
+  const stationCode = crossing?.dataSource?.stationCode;
+  if (!stationCode) return false;
+
+  const opposingCount =
+    predictedState === "OPEN" ? reports.down || 0 : reports.open || 0;
+  if (opposingCount < CROWD_REFRESH_THRESHOLD) return false;
+
+  const key = String(crossing._id);
+  const nowMs = Date.now();
+  const lastMs = lastCrowdRefreshAt.get(key) || 0;
+  if (nowMs - lastMs < CROWD_REFRESH_COOLDOWN_MS) return false;
+
+  try {
+    const quota = await getRailRadarQuotaSummary();
+    if (quota.budgetMode) return false;
+
+    lastCrowdRefreshAt.set(key, nowMs);
+    console.log(
+      `[crowd-refresh] ${opposingCount} opposing reports on ${crossing.slug || key}; refreshing ${stationCode}`
+    );
+    getLiveStationBoardWithMeta(stationCode, { forceRefresh: true }).catch(
+      (err) => console.warn("[crowd-refresh] Refresh failed:", err.message)
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Evaluate if crowd reports contradict the railway prediction state.
@@ -136,6 +175,9 @@ async function submitReport(req, res, next) {
 
     const reports = await getCycleReportCounts(crossingId, activeCycle.cycleId);
     const discrepancy = checkDiscrepancy(activeCycle.state, reports);
+
+    // Fire-and-forget early station-board refresh when crowd reports strongly disagree (rate-limited).
+    maybeTriggerCrowdRefresh(crossing, activeCycle.state, reports);
 
     return res.json({
       success: true,

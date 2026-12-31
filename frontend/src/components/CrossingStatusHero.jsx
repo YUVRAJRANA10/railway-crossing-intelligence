@@ -18,7 +18,26 @@ function VoteIcon({ direction }) {
   );
 }
 
-function CrossingStatusHero({ trains, crossingId, user, predictionCycleId, predictedState, dataComplete = true, dataWarning }) {
+function formatDataAge(lastUpdatedAt, now) {
+  if (!lastUpdatedAt) return null;
+  const updatedMs = new Date(lastUpdatedAt).getTime();
+  if (isNaN(updatedMs)) return null;
+  const diffMinutes = Math.max(0, Math.floor((now.getTime() - updatedMs) / 60000));
+  if (diffMinutes < 1) return "Updated just now";
+  if (diffMinutes === 1) return "Updated 1 min ago";
+  return `Updated ${diffMinutes} min ago`;
+}
+
+function CrossingStatusHero({
+  trains,
+  crossingId,
+  user,
+  predictionCycleId,
+  predictedState,
+  dataComplete = true,
+  dataWarning,
+  freshness,
+}) {
   const [now, setNow] = useState(new Date());
   const [myReport, setMyReport] = useState(null);
   const [discrepancy, setDiscrepancy] = useState(null);
@@ -304,8 +323,20 @@ function CrossingStatusHero({ trains, crossingId, user, predictionCycleId, predi
       </div>
 
       <div className="status-footnote">
-        <span>●</span>
-        Crossing status is estimated from train movement information
+        <span className={freshness?.isStale ? "dot-stale" : ""}>●</span>
+        {(() => {
+          const ageLabel = formatDataAge(freshness?.lastUpdatedAt, now);
+          if (freshness?.isStale && ageLabel) {
+            return `Showing last known data • ${ageLabel}`;
+          }
+          if (ageLabel && freshness?.budgetMode) {
+            return `${ageLabel} • Quota-saving mode`;
+          }
+          if (ageLabel) {
+            return `Estimate from train data • ${ageLabel}`;
+          }
+          return "Crossing status is estimated from train movement information";
+        })()}
       </div>
     </section>
   );
