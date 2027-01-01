@@ -1,0 +1,373 @@
+/**
+ * Reusable, resumable OpenStreetMap railway crossing importer for CrossSense.
+ *
+ * Defaults to DRY RUN (writes a JSON preview, touches ZERO database records).
+ *
+ * Examples:
+ *   node scripts/importCrossingsOsm.js --state=IN-PB --near=30.49,76.79,25 --limit=15
+ *   node scripts/importCrossingsOsm.js --state=IN-PB --near=30.49,76.79,25 --limit=15 --apply
+ *   node scripts/importCrossingsOsm.js --state=IN-PB --apply
+ *
+ * Requires MONGODB_URI only when --apply is passed.
+ */
+const fs = require("fs");
+const path = require("path");
+const mongoose = require("mongoose");
+require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
+
+const Crossing = require("../src/models/Crossing");
+
+const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse";
+const USER_AGENT = "CrossSense-Importer/1.0 (https://ashy-rock-0cb2fae00.4.azurestaticapps.net)";
+const DEDUP_RADIUS_METERS = 60;
+const MAX_STATION_DIST_KM = 15;
+const GEO_CACHE_PATH = path.resolve(__dirname, ".osm_geocode_cache.json");
+
+function parseArgs(argv) {
+  const args = { state: "IN-PB", apply: false, limit: 20, near: null, skipGeocode: false };
+  for (const raw of argv.slice(2)) {
+    if (raw === "--apply") args.apply = true;
+    else if (raw === "--skip-geocode") args.skipGeocode = true;
+    else if (raw.startsWith("--state=")) args.state = raw.slice(8).trim().toUpperCase();
+    else if (raw.startsWith("--limit=")) args.limit = Math.max(1, Number(raw.slice(8)) || 20);
+    else if (raw.startsWith("--near=")) {
+      const [lat, lon, radiusKm] = raw.slice(7).split(",").map(Number);
+      if ([lat, lon, radiusKm].every(Number.isFinite)) {
+        args.near = { lat, lon, radiusKm };
+      }
+    }
+  }
+  return args;
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function slugify(input) {
+  return String(input || "crossing")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
+
+async function queryOverpass(ql, label) {
+  console.log(`Overpass → ${label}...`);
+  const res = await fetch(OVERPASS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      "User-Agent": USER_AGENT,
+      Accept: "application/json",
+    },
+    body: new URLSearchParams({ data: ql }).toString(),
+  });
+  if (!res.ok) {
+    throw new Error(`${label} failed (${res.status}): ${(await res.text()).slice(0, 240)}`);
+  }
+  return res.json();
+}
+
+function loadGeoCache() {
+  try {
+    return JSON.parse(fs.readFileSync(GEO_CACHE_PATH, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function saveGeoCache(cache) {
+  fs.writeFileSync(GEO_CACHE_PATH, JSON.stringify(cache, null, 2));
+}
+
+async function reverseGeocodeCached(lat, lon, cache) {
+  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  if (cache[key]) return cache[key];
+
+  const url = `${NOMINATIM_URL}?format=jsonv2&lat=${lat}&lon=${lon}&zoom=17&addressdetails=1`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+  });
+  if (!res.ok) {
+    return null;
+  }
+  const data = await res.json();
+  const addr = data.address || {};
+  const result = {
+    road: addr.road || null,
+    area: addr.suburb || addr.neighbourhood || addr.village || addr.hamlet || null,
+    city: addr.town || addr.city || addr.municipality || null,
+    district: (addr.state_district || addr.county || "").replace(/\s+Tahsil$/i, "") || null,
+    state: addr.state || null,
+  };
+  cache[key] = result;
+  saveGeoCache(cache);
+  return result;
+}
+
+function isExcludedStation(tags = {}) {
+  const name = String(tags.name || "");
+  if (/\(ng\)|\bnarrow gauge\b|\bworkshop\b|\bdmw\b|\byard\b|\bdepot\b/i.test(name)) {
+    return true;
+  }
+  if (tags.gauge && tags.gauge !== "1676") return true;
+  return false;
+}
+
+function isExcludedCrossing(parentRails, parentRoads) {
+  // Skip crossings purely on narrow gauge or workshop/yard/siding tracks.
+  if (parentRails.length > 0) {
+    const hasMainBroadGauge = parentRails.some((w) => {
+      const tags = w.tags || {};
+      const gaugeOk = !tags.gauge || tags.gauge === "1676";
+      const serviceOk = !tags.service || !["yard", "siding", "spur"].includes(tags.service);
+      return gaugeOk && serviceOk;
+    });
+    if (!hasMainBroadGauge) return true;
+  }
+
+  // Skip roads marked solely under construction (often being replaced by ROB/flyover).
+  if (
+    parentRoads.length > 0 &&
+    parentRoads.every((w) => w.tags?.highway === "construction")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  console.log("Import config:", args);
+
+  const areaFilter = args.near
+    ? `(around:${Math.round(args.near.radiusKm * 1000)},${args.near.lat},${args.near.lon})`
+    : `(area.target)`;
+
+  const headerArea = args.near
+    ? ""
+    : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.target;`;
+
+  const crossingsQL = `
+    [out:json][timeout:90];
+    ${headerArea}
+    node["railway"="level_crossing"]${areaFilter}->.g;
+    way(bn.g)->.w;
+    (.g; .w;);
+    out body;
+  `;
+
+  // Fetch stations from the same region (+ slightly larger buffer for border crossings).
+  const stationFilter = args.near
+    ? `(around:${Math.round((args.near.radiusKm + 15) * 1000)},${args.near.lat},${args.near.lon})`
+    : `(area.pb);`;
+  const stationHeader = args.near
+    ? ""
+    : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.pb;`;
+
+  const stationsQL = `
+    [out:json][timeout:90];
+    ${stationHeader}
+    (
+      node["railway"="station"]${stationFilter}
+      node["railway"="halt"]${stationFilter}
+    );
+    out body;
+  `;
+
+  const crossingsRes = await queryOverpass(crossingsQL, "level crossings & parent ways");
+  await new Promise((r) => setTimeout(r, 1500));
+  const stationsRes = await queryOverpass(stationsQL, "railway stations & halts");
+
+  const nodes = (crossingsRes.elements || []).filter((e) => e.type === "node");
+  const ways = (crossingsRes.elements || []).filter((e) => e.type === "way");
+
+  const waysByNode = new Map();
+  for (const w of ways) {
+    if (!Array.isArray(w.nodes)) continue;
+    for (const nid of w.nodes) {
+      if (!waysByNode.has(nid)) waysByNode.set(nid, []);
+      waysByNode.get(nid).push(w);
+    }
+  }
+
+  const codedStations = (stationsRes.elements || [])
+    .filter((s) => !isExcludedStation(s.tags))
+    .map((s) => {
+      const code = s.tags?.ref || s.tags?.["railway:ref"] || null;
+      return code
+        ? {
+            code: String(code).trim().toUpperCase(),
+            name: s.tags?.name || s.tags?.["name:en"] || null,
+            lat: s.lat,
+            lon: s.lon,
+          }
+        : null;
+    })
+    .filter(Boolean);
+
+  console.log(`Fetched ${nodes.length} crossing nodes, ${codedStations.length} coded passenger stations.`);
+
+  // 1. Deduplicate multi-track nodes within DEDUP_RADIUS_METERS (60m).
+  const clusters = [];
+  for (const node of nodes) {
+    const parents = waysByNode.get(node.id) || [];
+    const parentRails = parents.filter((w) => w.tags?.railway);
+    const parentRoads = parents.filter((w) => w.tags?.highway);
+    if (isExcludedCrossing(parentRails, parentRoads)) continue;
+
+    let cluster = null;
+    for (const cl of clusters) {
+      if (haversineMeters(node.lat, node.lon, cl.lat, cl.lon) <= DEDUP_RADIUS_METERS) {
+        cluster = cl;
+        break;
+      }
+    }
+
+    if (!cluster) {
+      cluster = { lat: node.lat, lon: node.lon, nodes: [], rails: [], roads: [] };
+      clusters.push(cluster);
+    }
+    cluster.nodes.push(node);
+    cluster.rails.push(...parentRails);
+    cluster.roads.push(...parentRoads);
+    cluster.lat = cluster.nodes.reduce((s, n) => s + n.lat, 0) / cluster.nodes.length;
+    cluster.lon = cluster.nodes.reduce((s, n) => s + n.lon, 0) / cluster.nodes.length;
+  }
+
+  console.log(`After ${DEDUP_RADIUS_METERS}m deduplication & filtering: ${clusters.length} unique physical gates.`);
+
+  const selected = clusters.slice(0, args.limit);
+  const geoCache = loadGeoCache();
+  const candidates = [];
+
+  for (const cl of selected) {
+    const primaryOsmId = Math.min(...cl.nodes.map((n) => n.id));
+    const osmName = cl.nodes.map((n) => n.tags?.name).find(Boolean) || null;
+    const roadName =
+      cl.roads.map((w) => w.tags?.name || w.tags?.["name:en"] || w.tags?.ref).find(Boolean) || null;
+    const corridor = cl.rails.map((w) => w.tags?.name).find(Boolean) || null;
+
+    let nearest = null;
+    for (const s of codedStations) {
+      const distKm = haversineMeters(cl.lat, cl.lon, s.lat, s.lon) / 1000;
+      if (!nearest || distKm < nearest.distKm) {
+        nearest = { ...s, distKm };
+      }
+    }
+
+    if (!nearest || nearest.distKm > MAX_STATION_DIST_KM) continue;
+
+    let geoInfo = null;
+    if (!args.skipGeocode) {
+      geoInfo = await reverseGeocodeCached(cl.lat, cl.lon, geoCache);
+      await new Promise((r) => setTimeout(r, 1100)); // Polite Nominatim 1 req/s rate limit
+    }
+
+    const finalRoad = roadName || geoInfo?.road || null;
+    const area = geoInfo?.area || null;
+    const city = geoInfo?.city || nearest.name || null;
+    const district = geoInfo?.district || null;
+    const state = geoInfo?.state || (args.state === "IN-PB" ? "Punjab" : null);
+
+    const displayName = osmName
+      ? osmName
+      : finalRoad
+      ? `${finalRoad} Crossing`
+      : area && city && area.toLowerCase() !== city.toLowerCase()
+      ? `${area} Crossing, ${city}`
+      : area
+      ? `${area} Crossing`
+      : `${city || nearest.code} Crossing`;
+
+    const slug = `${slugify(displayName)}-${primaryOsmId.toString(36)}`;
+
+    candidates.push({
+      name: displayName,
+      slug,
+      gateNumber: null,
+      state,
+      district,
+      city,
+      area,
+      roadName: finalRoad,
+      corridor,
+      trackCount: cl.nodes.length,
+      location: {
+        latitude: Number(cl.lat.toFixed(6)),
+        longitude: Number(cl.lon.toFixed(6)),
+      },
+      geo: {
+        type: "Point",
+        coordinates: [Number(cl.lon.toFixed(6)), Number(cl.lat.toFixed(6))],
+      },
+      dataSource: {
+        provider: "railradar",
+        stationCode: nearest.code,
+        stationName: nearest.name,
+        distanceToStationKm: Number(nearest.distKm.toFixed(2)),
+      },
+      closureBufferBefore: 10,
+      closureBufferAfter: 2,
+      source: "osm_imported",
+      osmId: primaryOsmId,
+      isActive: true,
+    });
+  }
+
+  const previewPath = path.resolve(__dirname, "import_preview.json");
+  fs.writeFileSync(previewPath, JSON.stringify(candidates, null, 2));
+  console.log(`Prepared ${candidates.length} crossings → ${previewPath}`);
+
+  if (!args.apply) {
+    console.log("DRY RUN complete. Re-run with --apply to upsert into MongoDB.");
+    return;
+  }
+
+  if (!process.env.MONGODB_URI) {
+    throw new Error("MONGODB_URI is required when using --apply.");
+  }
+
+  await mongoose.connect(process.env.MONGODB_URI);
+  let inserted = 0;
+  let skippedVerified = 0;
+
+  for (const doc of candidates) {
+    // Never overwrite an already-verified crossing near the same coordinates (within 150m).
+    const existingNearbyVerified = await Crossing.findOne({
+      source: "verified",
+      "location.latitude": { $gte: doc.location.latitude - 0.0015, $lte: doc.location.latitude + 0.0015 },
+      "location.longitude": { $gte: doc.location.longitude - 0.0015, $lte: doc.location.longitude + 0.0015 },
+    }).lean();
+
+    if (existingNearbyVerified) {
+      skippedVerified += 1;
+      continue;
+    }
+
+    await Crossing.findOneAndUpdate(
+      { osmId: doc.osmId },
+      { $setOnInsert: doc },
+      { upsert: true, new: true }
+    );
+    inserted += 1;
+  }
+
+  console.log(`Upsert complete: ${inserted} processed, ${skippedVerified} skipped (verified crossing nearby).`);
+  await mongoose.disconnect();
+}
+
+main().catch((err) => {
+  console.error("Import failed:", err.message);
+  process.exit(1);
+});

@@ -200,7 +200,10 @@ async function getCrossingStatus(req, res, next) {
             return null;
           }
 
-          const closure = calculateClosureWindow(arrivalTime);
+          const closure = calculateClosureWindow(arrivalTime, {
+            bufferBefore: crossing.closureBufferBefore,
+            bufferAfter: crossing.closureBufferAfter,
+          });
           if (!closure) {
             return null;
           }
@@ -334,7 +337,16 @@ async function getCrossingStatus(req, res, next) {
         id: crossing._id,
         name: crossing.name,
         slug: crossing.slug,
-        gateNumber: crossing.gateNumber,
+        gateNumber: crossing.gateNumber || null,
+        state: crossing.state || null,
+        district: crossing.district || null,
+        city: crossing.city || null,
+        area: crossing.area || null,
+        roadName: crossing.roadName || null,
+        corridor: crossing.corridor || null,
+        trackCount: crossing.trackCount || 1,
+        source: crossing.source || "verified",
+        distanceToStationKm: crossing.dataSource?.distanceToStationKm ?? null,
         location: crossing.location,
       },
 
@@ -374,18 +386,174 @@ async function getCrossingStatus(req, res, next) {
   }
 }
 
-// List all active crossings.
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// List all active crossings (supports optional ?state=&district=&city=&q= filters).
 async function getAllCrossings(req, res, next) {
   try {
-    const crossings = await Crossing.find({
-      isActive: true,
-    }).sort({ name: 1 });
+    const filter = { isActive: true };
+    const { state, district, city, q } = req.query;
+
+    if (state) filter.state = new RegExp(`^${escapeRegex(state.trim())}$`, "i");
+    if (district) filter.district = new RegExp(`^${escapeRegex(district.trim())}$`, "i");
+    if (city) filter.city = new RegExp(`^${escapeRegex(city.trim())}$`, "i");
+
+    if (q && q.trim()) {
+      const regex = new RegExp(escapeRegex(q.trim()), "i");
+      filter.$or = [
+        { name: regex },
+        { city: regex },
+        { district: regex },
+        { area: regex },
+        { roadName: regex },
+        { gateNumber: regex },
+        { "dataSource.stationCode": regex },
+        { "dataSource.stationName": regex },
+      ];
+    }
+
+    const crossings = await Crossing.find(filter)
+      .sort({ state: 1, district: 1, name: 1 })
+      .limit(200)
+      .lean();
 
     res.json({
       success: true,
       count: crossings.length,
       crossings,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Public: State -> District -> City hierarchy with crossing counts.
+async function getCrossingLocations(req, res, next) {
+  try {
+    const rows = await Crossing.aggregate([
+      { $match: { isActive: true } },
+      {
+        $group: {
+          _id: {
+            state: { $ifNull: ["$state", "Punjab"] },
+            district: { $ifNull: ["$district", "Other"] },
+            city: { $ifNull: ["$city", "General"] },
+          },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { "_id.state": 1, "_id.district": 1, "_id.city": 1 } },
+    ]);
+
+    const stateMap = new Map();
+    for (const row of rows) {
+      const { state, district, city } = row._id;
+      if (!stateMap.has(state)) {
+        stateMap.set(state, { state, count: 0, districts: new Map() });
+      }
+      const sEntry = stateMap.get(state);
+      sEntry.count += row.count;
+
+      if (!sEntry.districts.has(district)) {
+        sEntry.districts.set(district, { district, count: 0, cities: [] });
+      }
+      const dEntry = sEntry.districts.get(district);
+      dEntry.count += row.count;
+      dEntry.cities.push({ city, count: row.count });
+    }
+
+    const locations = Array.from(stateMap.values()).map((s) => ({
+      state: s.state,
+      count: s.count,
+      districts: Array.from(s.districts.values()),
+    }));
+
+    res.json({ success: true, locations });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Public: nearest active crossings sorted by distance in km.
+async function getNearbyCrossings(req, res, next) {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid lat and lng query parameters are required.",
+      });
+    }
+
+    const allActive = await Crossing.find({ isActive: true }).lean();
+    const withDistance = allActive
+      .filter(
+        (c) =>
+          typeof c.location?.latitude === "number" &&
+          typeof c.location?.longitude === "number"
+      )
+      .map((c) => ({
+        ...c,
+        distanceKm: Number(
+          haversineKm(lat, lng, c.location.latitude, c.location.longitude).toFixed(2)
+        ),
+      }))
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, limit);
+
+    res.json({
+      success: true,
+      count: withDistance.length,
+      crossings: withDistance,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Public: resolve an active crossing by its shareable slug.
+async function getCrossingBySlug(req, res, next) {
+  try {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!slug) {
+      return res.status(400).json({
+        success: false,
+        message: "Crossing slug is required.",
+      });
+    }
+
+    const crossing = await Crossing.findOne({ slug, isActive: true }).lean();
+    if (!crossing) {
+      return res.status(404).json({
+        success: false,
+        message: "Crossing not found.",
+      });
+    }
+
+    res.json({ success: true, crossing });
   } catch (error) {
     next(error);
   }
@@ -492,5 +660,8 @@ module.exports = {
   getCrossingStatus,
   getCrossingInsights,
   getAllCrossings,
+  getNearbyCrossings,
+  getCrossingLocations,
+  getCrossingBySlug,
   createCrossing,
 };

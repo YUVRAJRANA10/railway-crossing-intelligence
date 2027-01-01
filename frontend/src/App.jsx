@@ -7,6 +7,8 @@ import CommuterFlash from "./components/CommuterFlash.jsx";
 import CrossSenseHeader from "./components/CrossSenseHeader.jsx";
 import CrossingStatusHero from "./components/CrossingStatusHero.jsx";
 import ChronoStream from "./components/ChronoStream.jsx";
+import CrossingMapButton from "./components/CrossingMapButton.jsx";
+import CrossingPicker from "./components/CrossingPicker.jsx";
 import PeakHoursCard from "./components/PeakHoursCard.jsx";
 import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx";
 import { useLanguage } from "./i18n/LanguageContext.jsx";
@@ -78,8 +80,30 @@ function App() {
           const stillExists = crossingList.some(
             (crossing) => crossing._id === currentId
           );
+          if (stillExists) return currentId;
 
-          return stillExists ? currentId : crossingList[0]._id;
+          // 1. Check shareable URL deep link (/c/<slug>)
+          const match = window.location.pathname.match(/^\/c\/([^/]+)\/?$/i);
+          if (match) {
+            const urlSlug = decodeURIComponent(match[1]).toLowerCase();
+            const bySlug = crossingList.find(
+              (crossing) => crossing.slug?.toLowerCase() === urlSlug
+            );
+            if (bySlug) return bySlug._id;
+          }
+
+          // 2. Restore last-visited crossing from localStorage
+          try {
+            const savedId = window.localStorage.getItem("crosssense_last_crossing_id");
+            if (savedId && crossingList.some((c) => c._id === savedId)) {
+              return savedId;
+            }
+          } catch {
+            // Ignore storage errors.
+          }
+
+          // 3. Default to first active crossing
+          return crossingList[0]._id;
         });
       } catch (err) {
         if (!cancelled) {
@@ -207,37 +231,38 @@ function App() {
         {/* Current crossing information */}
         <div className="location-label">
           <span>{activeCrossing.name.toUpperCase()}</span>
-          <span>•</span>
-          <span>
-            {t.gateWord} {activeCrossing.gateNumber}
-          </span>
+          {activeCrossing.gateNumber && (
+            <>
+              <span>•</span>
+              <span>
+                {t.gateWord} {activeCrossing.gateNumber}
+              </span>
+            </>
+          )}
           <span>•</span>
           <span>{data.station?.code || t.stationFallback}</span>
+          <CrossingMapButton
+            crossing={activeCrossing}
+            stationCode={data.station?.code}
+          />
         </div>
 
-        {/* Crossing selector appears when multiple crossings exist */}
-        {crossings.length > 1 && (
-          <div className="crossing-selector">
-            <label htmlFor="crossing-select">{t.selectCrossing}</label>
-
-            <select
-              id="crossing-select"
-              value={selectedCrossingId}
-              onChange={(event) =>
-                setSelectedCrossingId(event.target.value)
-              }
-            >
-              {crossings.map((crossing) => (
-                <option
-                  key={crossing._id}
-                  value={crossing._id}
-                >
-                  {crossing.name} — Gate {crossing.gateNumber}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        {/* Searchable crossing picker (Nearest to me + District filters + Search) */}
+        <CrossingPicker
+          crossings={crossings}
+          selectedCrossingId={selectedCrossingId}
+          onSelect={(crossing) => {
+            setSelectedCrossingId(crossing._id);
+            try {
+              window.localStorage.setItem("crosssense_last_crossing_id", crossing._id);
+            } catch {
+              // Ignore storage errors.
+            }
+            if (crossing.slug) {
+              window.history.replaceState(null, "", `/c/${crossing.slug}`);
+            }
+          }}
+        />
 
         <div className="dashboard-grid">
           {/* Estimated crossing status and community reports */}

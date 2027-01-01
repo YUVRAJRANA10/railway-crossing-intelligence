@@ -48,6 +48,20 @@ export async function getCrossings() {
   return data.crossings;
 }
 
+// Public: load nearest crossings sorted by distance in km.
+export async function getNearbyCrossings(lat, lng, limit = 50) {
+  const response = await fetch(
+    `${API_URL}/api/crossing/nearby?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&limit=${encodeURIComponent(limit)}`
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch nearby crossings");
+  }
+
+  const data = await response.json();
+  return data.crossings || [];
+}
+
 // Public: load crossing status.
 export async function getCrossingStatus(crossingId) {
   if (!crossingId) {
