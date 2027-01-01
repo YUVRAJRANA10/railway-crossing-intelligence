@@ -129,7 +129,7 @@ function CrossSenseHeader({
         {/* Signature Streamlined Rail-Carriage Brand Pill */}
         <div className="train-brand-pill">
           <div className="train-brand-mark">
-            <PhatakLiveLogo size={20} variant="auto" />
+            <PhatakLiveLogo size={32} variant="auto" />
           </div>
 
           <div className="train-brand-text">

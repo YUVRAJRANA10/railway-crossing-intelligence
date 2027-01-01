@@ -117,8 +117,8 @@ function InstallAppButton() {
           >
             <div className="modal-header">
               <div className="modal-header-main">
-                <div className="train-brand-mark" style={{ width: 36, height: 36 }}>
-                  <PhatakLiveLogo size={22} variant="auto" />
+                <div className="train-brand-mark" style={{ width: 40, height: 40 }}>
+                  <PhatakLiveLogo size={40} variant="auto" />
                 </div>
                 <div>
                   <h2 id="install-modal-title" className="modal-title">

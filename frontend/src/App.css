@@ -29,11 +29,16 @@
   --status-closed-ink: #b91c1c;
   --status-closed-soft: #fee2e2;
 
-  --logo-bg: #0e9f6e;
+  --logo-bg: transparent;
   --logo-pin-fill: #ffffff;
   --logo-cross-stroke: #0f172a;
   --logo-bar-stroke: #0e9f6e;
   --logo-dot-fill: #dc2626;
+
+  --vande-bg: #ffffff;
+  --vande-border: #e2e7ee;
+  --vande-nose: #0f172a;
+  --vande-gate: #dc2626;
 
   --rail-track-color: rgba(100, 116, 139, 0.34);
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05);
@@ -89,11 +94,16 @@
   --status-closed-ink: #fca5a5;
   --status-closed-soft: #2e1920;
 
-  --logo-bg: #ffb703;
+  --logo-bg: transparent;
   --logo-pin-fill: #0c1220;
   --logo-cross-stroke: #ffb703;
   --logo-bar-stroke: #0c1220;
   --logo-dot-fill: #ef4444;
+
+  --vande-bg: #141d30;
+  --vande-border: #24314d;
+  --vande-nose: #f1f5f9;
+  --vande-gate: #ef4444;
 
   --rail-track-color: rgba(255, 183, 3, 0.35);
   --shadow-card: none;
@@ -283,10 +293,10 @@ body {
 }
 
 .train-brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--logo-bg);
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -295,8 +305,8 @@ body {
 
 @media (min-width: 768px) {
   .train-brand-mark {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
   .train-brand-pill {
     gap: 10px;
@@ -1708,10 +1718,10 @@ body {
 }
 
 .welcome-brand-icon {
-  width: 68px;
-  height: 68px;
+  width: 76px;
+  height: 76px;
   border-radius: 18px;
-  background: var(--logo-bg);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;

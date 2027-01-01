@@ -92,7 +92,7 @@ function LocationWelcome({
       >
         <div className="location-welcome-card">
           <div className="welcome-brand-icon" aria-hidden="true">
-            <PhatakLiveLogo size={38} variant="auto" />
+            <PhatakLiveLogo size={76} variant="auto" />
           </div>
 
           <span className="location-welcome-badge">
