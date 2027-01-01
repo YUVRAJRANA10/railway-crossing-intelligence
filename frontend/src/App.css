@@ -1707,6 +1707,74 @@ body {
   line-height: 1.45;
 }
 
+.welcome-brand-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  background: var(--logo-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-card);
+}
+
+.welcome-intro-box {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.welcome-intro-en,
+.welcome-intro-hi {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.welcome-intro-divider {
+  height: 1px;
+  width: 100%;
+  background: var(--border-hairline);
+}
+
+.welcome-lang-prompt {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.welcome-lang-prompt span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.welcome-lang-choices {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.welcome-lang-choice {
+  width: 100%;
+  min-height: 52px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
 /* =========================================================
    Shared Modal Backdrop & Card (Picker, Map, Install)
    ========================================================= */
@@ -1868,7 +1936,12 @@ body {
   gap: 7px;
   overflow-x: auto;
   padding-bottom: 2px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.picker-chips::-webkit-scrollbar {
+  display: none;
 }
 
 .picker-chips.wrap {

@@ -7,17 +7,18 @@ import {
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const QUICK_CITIES = [
-  "Lalru",
-  "Ambala",
-  "Chandigarh",
-  "Patiala",
-  "Ludhiana",
-  "Jalandhar",
-  "Amritsar",
-  "Bathinda",
   "Delhi",
-  "Gurugram",
-  "Jammu",
+  "Chandigarh",
+  "Lucknow",
+  "Amritsar",
+  "Surat",
+  "Vadodara",
+  "Ahmedabad",
+  "Bengaluru",
+  "Chennai",
+  "Coimbatore",
+  "Guwahati",
+  "Sealdah",
 ];
 
 function computeHaversineKm(lat1, lon1, lat2, lon2) {

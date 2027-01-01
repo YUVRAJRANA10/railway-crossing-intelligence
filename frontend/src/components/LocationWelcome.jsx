@@ -1,6 +1,25 @@
 import { useState } from "react";
 import { getNearbyCrossings } from "../services/crossingApi.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
+import PhatakLiveLogo from "./PhatakLiveLogo.jsx";
+
+const LANG_CHOSEN_KEY = "phataklive_lang_chosen";
+
+function hasChosenLanguage() {
+  try {
+    return window.localStorage.getItem(LANG_CHOSEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markLanguageChosen() {
+  try {
+    window.localStorage.setItem(LANG_CHOSEN_KEY, "1");
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 function LocationWelcome({
   onSelectCrossing,
@@ -9,8 +28,17 @@ function LocationWelcome({
   stateCount = null,
 }) {
   const { lang, setLang, t } = useLanguage();
+  const [step, setStep] = useState(() =>
+    hasChosenLanguage() ? "location" : "language"
+  );
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState("");
+
+  function handleChooseLanguage(nextLang) {
+    setLang(nextLang);
+    markLanguageChosen();
+    setStep("location");
+  }
 
   function handleUseLocation() {
     setNotice("");
@@ -54,6 +82,66 @@ function LocationWelcome({
         )
       : t.welcomeCoverageFallback;
 
+  // Step 1: Brief bilingual welcome explaining PhatakLive + language selection.
+  if (step === "language") {
+    return (
+      <section
+        className="location-welcome-screen"
+        role="region"
+        aria-label="Welcome to PhatakLive"
+      >
+        <div className="location-welcome-card">
+          <div className="welcome-brand-icon" aria-hidden="true">
+            <PhatakLiveLogo size={38} variant="auto" />
+          </div>
+
+          <span className="location-welcome-badge">
+            {totalCrossings && stateCount
+              ? `${totalCrossings.toLocaleString("en-IN")} CROSSINGS • ${stateCount} STATES`
+              : "LIVE PAN-INDIA CROSSINGS"}
+          </span>
+
+          <h1 className="location-welcome-title">Welcome to PhatakLive</h1>
+
+          <div className="welcome-intro-box">
+            <p className="welcome-intro-en">
+              Live railway crossing status across India — know if your phatak is
+              open, closing soon, or closed before you leave home.
+            </p>
+            <div className="welcome-intro-divider" aria-hidden="true" />
+            <p className="welcome-intro-hi">
+              पूरे भारत में रेलवे फाटक की लाइव स्थिति — घर से निकलने से पहले
+              जानें कि आपका फाटक खुला है, जल्द बंद होगा या बंद है।
+            </p>
+          </div>
+
+          <p className="welcome-lang-prompt">
+            Choose your language to continue
+            <span>जारी रखने के लिए अपनी भाषा चुनें</span>
+          </p>
+
+          <div className="welcome-lang-choices">
+            <button
+              type="button"
+              className="primary-cta-btn welcome-lang-choice"
+              onClick={() => handleChooseLanguage("en")}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              className="location-welcome-secondary welcome-lang-choice"
+              onClick={() => handleChooseLanguage("hi")}
+            >
+              हिंदी
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Step 2: Location selection (in chosen language).
   return (
     <section
       className="location-welcome-screen"

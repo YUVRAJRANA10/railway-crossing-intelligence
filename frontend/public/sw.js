@@ -1,6 +1,6 @@
 // Minimal, safety-first service worker for PhatakLive PWA installability.
 // Strictly caches ONLY the static app shell — never caches live API, Socket.IO, or auth traffic.
-const CACHE_NAME = "phataklive-shell-v2";
+const CACHE_NAME = "phataklive-shell-v3";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
