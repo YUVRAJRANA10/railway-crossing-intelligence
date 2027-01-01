@@ -52,6 +52,32 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function compassDirection(fromLat, fromLon, toLat, toLon) {
+  const dLat = toLat - fromLat;
+  const dLon = toLon - fromLon;
+  const angle = (Math.atan2(dLon, dLat) * 180) / Math.PI; // 0 = N, 90 = E, -90 = W
+  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const idx = Math.round(((angle + 360) % 360) / 45) % 8;
+  return dirs[idx];
+}
+
+function cleanCityLabel(raw) {
+  if (!raw) return null;
+  return String(raw).replace(/\s+Junction$/i, "").trim();
+}
+
+function isNearDuplicateName(a, b) {
+  if (!a || !b) return false;
+  const x = a.toLowerCase().replace(/[^a-z]/g, "");
+  const y = b.toLowerCase().replace(/[^a-z]/g, "");
+  if (x === y) return true;
+  // Catch Dappar vs Dapper, etc.
+  if (Math.abs(x.length - y.length) <= 1 && x.slice(0, 4) === y.slice(0, 4)) {
+    return true;
+  }
+  return false;
+}
+
 function slugify(input) {
   return String(input || "crossing")
     .toLowerCase()
@@ -170,7 +196,7 @@ async function main() {
   // Fetch stations from the same region (+ slightly larger buffer for border crossings).
   const stationFilter = args.near
     ? `(around:${Math.round((args.near.radiusKm + 15) * 1000)},${args.near.lat},${args.near.lon})`
-    : `(area.pb);`;
+    : `(area.pb)`;
   const stationHeader = args.near
     ? ""
     : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.pb;`;
@@ -179,8 +205,8 @@ async function main() {
     [out:json][timeout:90];
     ${stationHeader}
     (
-      node["railway"="station"]${stationFilter}
-      node["railway"="halt"]${stationFilter}
+      node["railway"="station"]${stationFilter};
+      node["railway"="halt"]${stationFilter};
     );
     out body;
   `;
@@ -276,19 +302,22 @@ async function main() {
 
     const finalRoad = roadName || geoInfo?.road || null;
     const area = geoInfo?.area || null;
-    const city = geoInfo?.city || nearest.name || null;
+    const city = cleanCityLabel(geoInfo?.city || nearest.name || null);
     const district = geoInfo?.district || null;
     const state = geoInfo?.state || (args.state === "IN-PB" ? "Punjab" : null);
+    const dir = compassDirection(nearest.lat, nearest.lon, cl.lat, cl.lon);
+    const distLabel = `${Number(nearest.distKm.toFixed(1))} km ${dir}`;
+    const stationLabel = cleanCityLabel(nearest.name) || nearest.code;
 
     const displayName = osmName
       ? osmName
       : finalRoad
       ? `${finalRoad} Crossing`
-      : area && city && area.toLowerCase() !== city.toLowerCase()
+      : area && city && !isNearDuplicateName(area, city)
       ? `${area} Crossing, ${city}`
       : area
       ? `${area} Crossing`
-      : `${city || nearest.code} Crossing`;
+      : `${stationLabel} Crossing (${distLabel})`;
 
     const slug = `${slugify(displayName)}-${primaryOsmId.toString(36)}`;
 
