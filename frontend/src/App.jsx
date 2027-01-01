@@ -11,6 +11,7 @@ import CrossingMapButton from "./components/CrossingMapButton.jsx";
 import CrossingPicker from "./components/CrossingPicker.jsx";
 import LocationWelcome from "./components/LocationWelcome.jsx";
 import PeakHoursCard from "./components/PeakHoursCard.jsx";
+import AppFooter from "./components/AppFooter.jsx";
 import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx";
 import { useLanguage } from "./i18n/LanguageContext.jsx";
 
@@ -425,6 +426,9 @@ function App() {
           />
         </div>
       </div>
+
+      {/* Minimal Footer (GitHub + Pre-filled Request Gate / Email) */}
+      <AppFooter />
 
       {/* Commuter Flash Pill FAB + Live Chat Sheet */}
       <CommuterFlash

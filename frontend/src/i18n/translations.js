@@ -198,6 +198,10 @@ export const TRANSLATIONS = {
     peakHoursFootnote: (days, cycles) =>
       `Based on ${cycles} recorded closures across ${days} days of visits.`,
 
+    // Footer
+    footerNote: "Train-based estimates • Feedback & gate requests welcome",
+    footerRequestGate: "Request Gate / Email",
+
     // Dynamic Spotlight Tutorial (works for any of the 28,419 crossings)
     tourSkip: "Skip tour",
     tourBack: "Back",
@@ -439,6 +443,10 @@ export const TRANSLATIONS = {
     avgClosureLabel: (mins) => `लगभग ${mins} मिनट औसत`,
     peakHoursFootnote: (days, cycles) =>
       `${days} दिनों के दौरान दर्ज ${cycles} बंद घटनाओं पर आधारित।`,
+
+    // Footer
+    footerNote: "ट्रेन डेटा अनुमान • सुझाव या नया फाटक जोड़ने हेतु संपर्क करें",
+    footerRequestGate: "नया फाटक / ईमेल",
 
     // Dynamic Spotlight Tutorial
     tourSkip: "छोड़ें",
