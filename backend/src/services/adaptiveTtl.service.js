@@ -16,14 +16,31 @@ const STATION_TTL = {
 
 // Selective live-train TTL bands (milliseconds).
 const TRAIN_TTL = {
-  IMMINENT: 3 * 60 * 1000,
+  IMMINENT: 3 * 60 * 1000, // <= 15 min away or active closure (aligned with station board)
+  APPROACHING: 7 * 60 * 1000, // 15–25 min away (aligned with station board)
+  NOT_STARTED: 10 * 60 * 1000, // Train hasn't started yet — avoid polling every 3 min
   MISSING_LIVE: 8 * 60 * 1000,
   DEFAULT: 15 * 60 * 1000,
 };
 
 const MAX_BUDGET_TTL_MS = 60 * 60 * 1000; // Cap widened TTL at 60 min
-const IMMINENT_TRAIN_MINUTES = 25; // Call /trains/:num/live when <= 25 min away
+const IMMINENT_TRAIN_MINUTES = 15; // 3-min live polling only when <= 15 min away
+const APPROACHING_TRAIN_MINUTES = 25; // 7-min live polling when 15–25 min away
 const MISSING_LIVE_FETCH_MINUTES = 60; // Call /trains/:num/live if missing live ETA & <= 60 min away
+
+function isNotStartedStatus(stationItem) {
+  const status = String(
+    stationItem?.live?.type || stationItem?.train?.status || ""
+  )
+    .trim()
+    .toLowerCase();
+  return (
+    status === "not-started" ||
+    status === "not_started" ||
+    status === "not started" ||
+    status === "yet-to-start"
+  );
+}
 
 function applyBudgetMultiplier(ttlMs, budgetMode = false) {
   if (!budgetMode) return ttlMs;
@@ -163,12 +180,30 @@ function shouldFetchLiveTrain(stationItem, now = new Date(), options = {}) {
     };
   }
 
-  // Imminent or active closure window: get authoritative live train telemetry.
+  // Imminent or active closure window (<= 15 min): authoritative live train telemetry.
   if (isActiveClosure || minutesUntil <= IMMINENT_TRAIN_MINUTES) {
+    const baseTtl =
+      !isActiveClosure && isNotStartedStatus(stationItem)
+        ? TRAIN_TTL.NOT_STARTED
+        : TRAIN_TTL.IMMINENT;
     return {
       fetch: true,
       reason: isActiveClosure ? "active_closure" : "imminent_train",
-      ttlMs: applyBudgetMultiplier(TRAIN_TTL.IMMINENT, budgetMode),
+      ttlMs: applyBudgetMultiplier(baseTtl, budgetMode),
+    };
+  }
+
+  // Approaching train (15–25 min): aligned with 7-min board TTL (10-min if not started).
+  if (minutesUntil <= APPROACHING_TRAIN_MINUTES) {
+    const baseTtl = isNotStartedStatus(stationItem)
+      ? TRAIN_TTL.NOT_STARTED
+      : TRAIN_TTL.APPROACHING;
+    return {
+      fetch: true,
+      reason: isNotStartedStatus(stationItem)
+        ? "not_started_approaching"
+        : "approaching_train",
+      ttlMs: applyBudgetMultiplier(baseTtl, budgetMode),
     };
   }
 
@@ -252,7 +287,9 @@ module.exports = {
   STATION_TTL,
   TRAIN_TTL,
   IMMINENT_TRAIN_MINUTES,
+  APPROACHING_TRAIN_MINUTES,
   MISSING_LIVE_FETCH_MINUTES,
+  isNotStartedStatus,
   applyBudgetMultiplier,
   hasBoardLiveData,
   analyzeBoardItem,

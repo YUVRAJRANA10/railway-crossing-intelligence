@@ -50,9 +50,13 @@ function mergeClosureWindows(windows) {
     return [];
   }
 
-  const sorted = [...windows].sort(
-    (a, b) => a.start.getTime() - b.start.getTime()
-  );
+  // Clone each window so merging overlapping blocks never mutates individual train closures.
+  const sorted = windows
+    .map((w) => ({
+      start: new Date(w.start),
+      end: new Date(w.end),
+    }))
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
 
   const merged = [sorted[0]];
 

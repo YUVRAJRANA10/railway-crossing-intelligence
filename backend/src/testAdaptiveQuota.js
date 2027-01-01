@@ -115,6 +115,28 @@ test("shouldFetchLiveTrain skips far trains with live ETA and fetches imminent t
   assert.equal(immDecision.reason, "imminent_train");
   assert.equal(immDecision.ttlMs, TRAIN_TTL.IMMINENT);
 
+  // Approaching train (20 min away) → FETCH with 7-min TTL (aligned with board)
+  const approaching = {
+    train: { number: "15011", name: "Express" },
+    stop: { sequence: 3, arrival: "2026-12-31T10:20:00.000Z" },
+    live: { expectedArrivalTime: "2026-12-31T10:20:00.000Z", delayMinutes: 0, type: "running" },
+  };
+  const appDecision = shouldFetchLiveTrain(approaching, now);
+  assert.equal(appDecision.fetch, true);
+  assert.equal(appDecision.reason, "approaching_train");
+  assert.equal(appDecision.ttlMs, TRAIN_TTL.APPROACHING);
+
+  // NOT-STARTED approaching train → 10-min TTL instead of hammering every 3 min
+  const notStarted = {
+    train: { number: "74991", name: "DEMU" },
+    stop: { sequence: 2, arrival: "2026-12-31T10:20:00.000Z" },
+    live: { expectedArrivalTime: "2026-12-31T10:20:00.000Z", delayMinutes: 0, type: "not-started" },
+  };
+  const nsDecision = shouldFetchLiveTrain(notStarted, now);
+  assert.equal(nsDecision.fetch, true);
+  assert.equal(nsDecision.reason, "not_started_approaching");
+  assert.equal(nsDecision.ttlMs, TRAIN_TTL.NOT_STARTED);
+
   // Mid-range train (40 min away) missing live data → FETCH live ETA
   const missingLive = {
     train: { number: "14507", name: "Express" },
@@ -320,4 +342,22 @@ test("requestWithApiKeyFailover rotates on 429/quota 403 and does NOT rotate on 
       );
     }
   );
+});
+
+test("mergeClosureWindows does not mutate original train closure windows", () => {
+  const { mergeClosureWindows } = require("./services/closure.service");
+  const w1 = {
+    start: new Date("2027-01-01T09:09:00.000Z"), // 2:39 PM IST
+    end: new Date("2027-01-01T09:21:00.000Z"),   // 2:51 PM IST
+  };
+  const w2 = {
+    start: new Date("2027-01-01T09:12:00.000Z"), // 2:42 PM IST
+    end: new Date("2027-01-01T09:24:00.000Z"),   // 2:54 PM IST
+  };
+  const merged = mergeClosureWindows([w1, w2]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].start.toISOString(), "2027-01-01T09:09:00.000Z");
+  assert.equal(merged[0].end.toISOString(), "2027-01-01T09:24:00.000Z");
+  // Original individual train window w1 must stay intact!
+  assert.equal(w1.end.toISOString(), "2027-01-01T09:21:00.000Z");
 });
