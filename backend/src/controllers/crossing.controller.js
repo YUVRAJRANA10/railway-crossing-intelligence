@@ -516,21 +516,51 @@ async function getNearbyCrossings(req, res, next) {
       });
     }
 
-    const allActive = await Crossing.find({ isActive: true }).lean();
-    const withDistance = allActive
-      .filter(
-        (c) =>
-          typeof c.location?.latitude === "number" &&
-          typeof c.location?.longitude === "number"
-      )
-      .map((c) => ({
+    let withDistance = [];
+    try {
+      // Use MongoDB 2dsphere index for constant-memory proximity search even at 50,000+ crossings.
+      const nearby = await Crossing.find({
+        isActive: true,
+        geo: {
+          $near: {
+            $geometry: { type: "Point", coordinates: [lng, lat] },
+          },
+        },
+      })
+        .select(
+          "name slug gateNumber state district city area roadName corridor trackCount location source dataSource"
+        )
+        .limit(limit)
+        .lean();
+
+      withDistance = nearby.map((c) => ({
         ...c,
         distanceKm: Number(
           haversineKm(lat, lng, c.location.latitude, c.location.longitude).toFixed(2)
         ),
-      }))
-      .sort((a, b) => a.distanceKm - b.distanceKm)
-      .slice(0, limit);
+      }));
+    } catch {
+      // Fallback if 2dsphere index isn't built yet.
+      const allActive = await Crossing.find({ isActive: true })
+        .select(
+          "name slug gateNumber state district city area roadName corridor trackCount location source dataSource"
+        )
+        .lean();
+      withDistance = allActive
+        .filter(
+          (c) =>
+            typeof c.location?.latitude === "number" &&
+            typeof c.location?.longitude === "number"
+        )
+        .map((c) => ({
+          ...c,
+          distanceKm: Number(
+            haversineKm(lat, lng, c.location.latitude, c.location.longitude).toFixed(2)
+          ),
+        }))
+        .sort((a, b) => a.distanceKm - b.distanceKm)
+        .slice(0, limit);
+    }
 
     res.json({
       success: true,

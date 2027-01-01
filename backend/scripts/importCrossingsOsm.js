@@ -17,7 +17,10 @@ require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
 const Crossing = require("../src/models/Crossing");
 
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+const OVERPASS_MIRRORS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse";
 const USER_AGENT = "CrossSense-Importer/1.0 (https://ashy-rock-0cb2fae00.4.azurestaticapps.net)";
 const DEDUP_RADIUS_METERS = 60;
@@ -32,6 +35,32 @@ const STATE_NAMES = {
   "IN-RJ": "Rajasthan",
   "IN-UP": "Uttar Pradesh",
   "IN-UK": "Uttarakhand",
+  "IN-BR": "Bihar",
+  "IN-JH": "Jharkhand",
+  "IN-WB": "West Bengal",
+  "IN-GJ": "Gujarat",
+  "IN-MP": "Madhya Pradesh",
+  "IN-CT": "Chhattisgarh",
+  "IN-CG": "Chhattisgarh",
+  "IN-OR": "Odisha",
+  "IN-OD": "Odisha",
+  "IN-MH": "Maharashtra",
+  "IN-GA": "Goa",
+  "IN-TG": "Telangana",
+  "IN-TS": "Telangana",
+  "IN-AP": "Andhra Pradesh",
+  "IN-KA": "Karnataka",
+  "IN-TN": "Tamil Nadu",
+  "IN-KL": "Kerala",
+  "IN-PY": "Puducherry",
+  "IN-AS": "Assam",
+  "IN-TR": "Tripura",
+  "IN-NL": "Nagaland",
+  "IN-ML": "Meghalaya",
+  "IN-MN": "Manipur",
+  "IN-MZ": "Mizoram",
+  "IN-AR": "Arunachal Pradesh",
+  "IN-SK": "Sikkim",
 };
 
 const NEIGHBOR_STATES = {
@@ -41,8 +70,35 @@ const NEIGHBOR_STATES = {
   "IN-HP": ["IN-PB", "IN-HR", "IN-JK", "IN-UK", "IN-CH"],
   "IN-DL": ["IN-HR", "IN-UP"],
   "IN-JK": ["IN-PB", "IN-HP"],
-  "IN-RJ": ["IN-PB", "IN-HR", "IN-UP"],
-  "IN-UP": ["IN-HR", "IN-DL", "IN-UK", "IN-RJ"],
+  "IN-RJ": ["IN-PB", "IN-HR", "IN-UP", "IN-MP", "IN-GJ"],
+  "IN-UP": ["IN-HR", "IN-DL", "IN-UK", "IN-RJ", "IN-MP", "IN-CT", "IN-JH", "IN-BR"],
+  "IN-UK": ["IN-HP", "IN-HR", "IN-UP"],
+  "IN-BR": ["IN-UP", "IN-JH", "IN-WB"],
+  "IN-JH": ["IN-BR", "IN-UP", "IN-CT", "IN-OR", "IN-WB"],
+  "IN-WB": ["IN-BR", "IN-JH", "IN-OR", "IN-AS", "IN-SK"],
+  "IN-GJ": ["IN-RJ", "IN-MP", "IN-MH"],
+  "IN-MP": ["IN-RJ", "IN-UP", "IN-CT", "IN-MH", "IN-GJ"],
+  "IN-CT": ["IN-UP", "IN-JH", "IN-OD", "IN-AP", "IN-TS", "IN-MH", "IN-MP"],
+  "IN-CG": ["IN-UP", "IN-JH", "IN-OD", "IN-AP", "IN-TS", "IN-MH", "IN-MP"],
+  "IN-OR": ["IN-WB", "IN-JH", "IN-CG", "IN-AP"],
+  "IN-OD": ["IN-WB", "IN-JH", "IN-CG", "IN-AP"],
+  "IN-MH": ["IN-GJ", "IN-MP", "IN-CG", "IN-TS", "IN-KA", "IN-GA"],
+  "IN-GA": ["IN-MH", "IN-KA"],
+  "IN-TG": ["IN-MH", "IN-CG", "IN-AP", "IN-KA"],
+  "IN-TS": ["IN-MH", "IN-CG", "IN-AP", "IN-KA"],
+  "IN-AP": ["IN-OR", "IN-CT", "IN-TG", "IN-KA", "IN-TN"],
+  "IN-KA": ["IN-MH", "IN-GA", "IN-TG", "IN-AP", "IN-TN", "IN-KL"],
+  "IN-TN": ["IN-AP", "IN-KA", "IN-KL", "IN-PY"],
+  "IN-KL": ["IN-KA", "IN-TN", "IN-PY"],
+  "IN-PY": ["IN-TN", "IN-KL", "IN-AP"],
+  "IN-AS": ["IN-WB", "IN-AR", "IN-NL", "IN-ML", "IN-TR", "IN-MN", "IN-MZ"],
+  "IN-TR": ["IN-AS", "IN-MZ"],
+  "IN-NL": ["IN-AS", "IN-MN", "IN-AR"],
+  "IN-ML": ["IN-AS"],
+  "IN-MN": ["IN-AS", "IN-NL", "IN-MZ"],
+  "IN-MZ": ["IN-AS", "IN-TR", "IN-MN"],
+  "IN-AR": ["IN-AS", "IN-NL"],
+  "IN-SK": ["IN-WB"],
 };
 
 const GEO_CACHE_PATH = path.resolve(__dirname, ".osm_geocode_cache.json");
@@ -110,20 +166,38 @@ function slugify(input) {
 }
 
 async function queryOverpass(ql, label) {
-  console.log(`Overpass → ${label}...`);
-  const res = await fetch(OVERPASS_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-      "User-Agent": USER_AGENT,
-      Accept: "application/json",
-    },
-    body: new URLSearchParams({ data: ql }).toString(),
-  });
-  if (!res.ok) {
-    throw new Error(`${label} failed (${res.status}): ${(await res.text()).slice(0, 240)}`);
+  let lastError = null;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const mirror = OVERPASS_MIRRORS[(attempt - 1) % OVERPASS_MIRRORS.length];
+    console.log(`Overpass (${new URL(mirror).hostname}, try ${attempt}) → ${label}...`);
+    try {
+      const res = await fetch(mirror, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "User-Agent": USER_AGENT,
+          Accept: "application/json",
+        },
+        body: new URLSearchParams({ data: ql }).toString(),
+      });
+      if (!res.ok) {
+        const text = (await res.text()).slice(0, 200);
+        lastError = new Error(`${label} failed (${res.status}): ${text}`);
+        if ([429, 502, 503, 504].includes(res.status) && attempt < 4) {
+          await new Promise((r) => setTimeout(r, 8000 * attempt));
+          continue;
+        }
+        throw lastError;
+      }
+      return res.json();
+    } catch (err) {
+      lastError = err;
+      if (attempt < 4) {
+        await new Promise((r) => setTimeout(r, 6000 * attempt));
+      }
+    }
   }
-  return res.json();
+  throw lastError;
 }
 
 function loadGeoCache() {
