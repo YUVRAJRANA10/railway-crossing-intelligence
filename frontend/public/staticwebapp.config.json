@@ -1,7 +1,34 @@
 {
+  "routes": [
+    {
+      "route": "/sw.js",
+      "headers": {
+        "Cache-Control": "no-cache, no-store, must-revalidate"
+      }
+    },
+    {
+      "route": "/manifest.webmanifest",
+      "headers": {
+        "Cache-Control": "public, max-age=3600"
+      }
+    }
+  ],
+  "mimeTypes": {
+    ".webmanifest": "application/manifest+json"
+  },
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/assets/*", "/*.png", "/*.jpg", "/*.jpeg", "/*.svg", "/*.ico", "/*.webp"]
+    "exclude": [
+      "/assets/*",
+      "/sw.js",
+      "/*.webmanifest",
+      "/*.png",
+      "/*.jpg",
+      "/*.jpeg",
+      "/*.svg",
+      "/*.ico",
+      "/*.webp"
+    ]
   },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
