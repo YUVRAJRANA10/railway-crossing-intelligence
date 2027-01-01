@@ -3,18 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <!-- Primary SEO -->
+    <title>PhatakLive — Live Railway Crossing &amp; Phatak Status Across India</title>
     <meta
       name="description"
-      content="Check if your railway phatak is open, closing soon, or closed across 28,419 crossings in India — with live train estimates and commuter updates."
+      content="Check live railway crossing (phatak) status across 28,419 crossings in India. See if your gate is open, closing soon, or closed with train-based closure estimates, 2-hour timelines, and real-time commuter updates in English & हिंदी."
     />
+    <meta
+      name="keywords"
+      content="PhatakLive, railway crossing live status, phatak status India, level crossing open or closed, railway gate timing, live train crossing tracker, Indian Railways phatak"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="application-name" content="PhatakLive" />
+    <meta name="author" content="PhatakLive" />
+    <meta name="geo.region" content="IN" />
+    <meta name="geo.placename" content="India" />
     <meta name="theme-color" content="#F6F7F9" />
     <link rel="canonical" href="https://phataklive.me/" />
+    <link rel="alternate" hreflang="en-IN" href="https://phataklive.me/" />
+    <link rel="alternate" hreflang="hi-IN" href="https://phataklive.me/" />
+    <link rel="alternate" hreflang="x-default" href="https://phataklive.me/" />
 
     <!-- Open Graph / WhatsApp / LinkedIn / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="PhatakLive" />
     <meta property="og:url" content="https://phataklive.me/" />
-    <meta property="og:title" content="PhatakLive — Live Railway Crossing Status" />
+    <meta property="og:title" content="PhatakLive — Live Railway Crossing & Phatak Status Across India" />
     <meta
       property="og:description"
       content="Know if your phatak is open before you leave. Live train-based closure estimates & commuter updates for 28,419 crossings across 30 Indian states."
@@ -26,15 +41,41 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="PhatakLive — Live railway crossing status across India" />
     <meta property="og:locale" content="en_IN" />
+    <meta property="og:locale:alternate" content="hi_IN" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="PhatakLive — Live Railway Crossing Status" />
+    <meta name="twitter:title" content="PhatakLive — Live Railway Crossing & Phatak Status" />
     <meta
       name="twitter:description"
-      content="Know if your phatak is open before you leave. Live closure estimates for 28,419 crossings across India."
+      content="Know if your phatak is open before you leave. Live closure estimates & crowd updates for 28,419 crossings across India."
     />
     <meta name="twitter:image" content="https://phataklive.me/og-image.jpg" />
+    <meta name="twitter:image:alt" content="PhatakLive — Live railway crossing status across India" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "PhatakLive",
+        "url": "https://phataklive.me/",
+        "description": "Live railway crossing (phatak) closure estimates, 2-hour train timelines, and real-time commuter reports across 28,419 crossings in India.",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "All",
+        "inLanguage": ["en-IN", "hi-IN"],
+        "areaServed": {
+          "@type": "Country",
+          "name": "India"
+        },
+        "image": "https://phataklive.me/og-image.jpg",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        }
+      }
+    </script>
 
     <!-- PWA & Icons -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -64,7 +105,6 @@
         } catch (e) {}
       })();
     </script>
-    <title>PhatakLive — Live Railway Crossing Intelligence</title>
   </head>
   <body>
     <div id="root"></div>

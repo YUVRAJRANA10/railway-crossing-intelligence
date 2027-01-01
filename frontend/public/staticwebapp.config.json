@@ -21,6 +21,8 @@
     "exclude": [
       "/assets/*",
       "/sw.js",
+      "/robots.txt",
+      "/sitemap.xml",
       "/*.webmanifest",
       "/*.png",
       "/*.jpg",
