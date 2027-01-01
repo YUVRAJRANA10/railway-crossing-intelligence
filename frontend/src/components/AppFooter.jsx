@@ -21,8 +21,8 @@ function MailIcon() {
   );
 }
 
-function AppFooter() {
-  const { t } = useLanguage();
+function AppFooter({ onStartTour, onChangeCrossing }) {
+  const { lang, toggleLang, t } = useLanguage();
 
   const requestMailto = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
     "PhatakLive — Feedback / Request a Gate"
@@ -31,31 +31,73 @@ function AppFooter() {
   )}`;
 
   return (
-    <footer className="container-max app-footer-wrap">
-      <div className="app-footer">
-        <div className="footer-brand">
-          <PhatakLiveLogo size={22} variant="auto" />
-          <div className="footer-brand-copy">
-            <strong>PhatakLive</strong>
-            <span>{t.footerNote}</span>
+    <footer className="site-footer">
+      <div className="container-max site-footer-inner">
+        <div className="footer-top-row">
+          <div className="footer-brand-stack">
+            <div className="footer-brand-line">
+              <PhatakLiveLogo size={26} variant="dark" />
+              <span className="footer-brand-name">PhatakLive</span>
+            </div>
+            <p className="footer-tagline">{t.footerTagline}</p>
           </div>
+
+          <nav className="footer-nav-links" aria-label="Footer navigation">
+            {onChangeCrossing && (
+              <button
+                type="button"
+                className="footer-text-link"
+                onClick={onChangeCrossing}
+              >
+                {t.footerSwitchCrossing}
+              </button>
+            )}
+            {onStartTour && (
+              <button
+                type="button"
+                className="footer-text-link"
+                onClick={onStartTour}
+              >
+                {t.footerQuickTour}
+              </button>
+            )}
+            <button
+              type="button"
+              className="footer-text-link"
+              onClick={toggleLang}
+            >
+              {lang === "en" ? "हिंदी" : "English"}
+            </button>
+          </nav>
         </div>
 
-        <div className="footer-links">
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="footer-link-btn"
-          >
-            <GitHubIcon />
-            <span>GitHub</span>
-          </a>
+        <div className="footer-divider" />
 
-          <a href={requestMailto} className="footer-link-btn primary">
-            <MailIcon />
-            <span>{t.footerRequestGate}</span>
-          </a>
+        <div className="footer-bottom-row">
+          <p className="footer-legal">
+            © 2027 PhatakLive <span>•</span> {t.footerEstimatesNote}
+          </p>
+
+          <div className="footer-actions">
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="footer-pill ghost"
+            >
+              <GitHubIcon />
+              <span>GitHub</span>
+            </a>
+
+            <a href={requestMailto} className="footer-pill accent">
+              <MailIcon />
+              <span>{t.footerRequestGate}</span>
+            </a>
+
+            <a href={requestMailto} className="footer-email-text">
+              {CONTACT_EMAIL}
+            </a>
+          </div>
         </div>
       </div>
     </footer>

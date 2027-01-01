@@ -61,6 +61,7 @@ function App() {
 
   // Onboarding spotlight tour state
   const [tourOpen, setTourOpen] = useState(false);
+  const [footerPickerOpen, setFooterPickerOpen] = useState(false);
 
   // Dynamic network summary counts (zero RailRadar cost — Mongo aggregation only)
   const [totalCrossings, setTotalCrossings] = useState(null);
@@ -349,6 +350,8 @@ function App() {
           setUserCoords(coords);
           saveUserCoords(coords);
         }}
+        externalOpen={footerPickerOpen}
+        onExternalClose={() => setFooterPickerOpen(false)}
         statusTone={statusTone}
       />
 
@@ -427,8 +430,11 @@ function App() {
         </div>
       </div>
 
-      {/* Minimal Footer (GitHub + Pre-filled Request Gate / Email) */}
-      <AppFooter />
+      {/* Full-bleed Rally-style Footer */}
+      <AppFooter
+        onStartTour={() => setTourOpen(true)}
+        onChangeCrossing={() => setFooterPickerOpen(true)}
+      />
 
       {/* Commuter Flash Pill FAB + Live Chat Sheet */}
       <CommuterFlash

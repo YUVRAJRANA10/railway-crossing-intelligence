@@ -194,15 +194,16 @@ function ChronoStream({ trains, closures = [] }) {
                   ) : (
                     <span className="train-badge">{t.upcomingBadge}</span>
                   )}
-                  {statusUpper && (
-                    <span
-                      className={`train-badge ${
-                        showRunningBadge ? "running" : ""
-                      }`}
-                    >
-                      {statusUpper}
-                    </span>
-                  )}
+                  {statusUpper &&
+                    !(index > 0 && statusUpper === "UPCOMING") && (
+                      <span
+                        className={`train-badge ${
+                          showRunningBadge ? "running" : ""
+                        }`}
+                      >
+                        {statusUpper}
+                      </span>
+                    )}
                 </div>
 
                 <div className="train-name">

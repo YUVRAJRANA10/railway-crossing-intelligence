@@ -199,8 +199,12 @@ export const TRANSLATIONS = {
       `Based on ${cycles} recorded closures across ${days} days of visits.`,
 
     // Footer
-    footerNote: "Train-based estimates • Feedback & gate requests welcome",
-    footerRequestGate: "Request Gate / Email",
+    footerTagline:
+      "Live railway crossing estimates and commuter updates across India.",
+    footerSwitchCrossing: "Change Crossing",
+    footerQuickTour: "Quick Tour",
+    footerEstimatesNote: "Train-based estimates, not guaranteed gate status",
+    footerRequestGate: "Send Feedback / Gate",
 
     // Dynamic Spotlight Tutorial (works for any of the 28,419 crossings)
     tourSkip: "Skip tour",
@@ -445,8 +449,12 @@ export const TRANSLATIONS = {
       `${days} दिनों के दौरान दर्ज ${cycles} बंद घटनाओं पर आधारित।`,
 
     // Footer
-    footerNote: "ट्रेन डेटा अनुमान • सुझाव या नया फाटक जोड़ने हेतु संपर्क करें",
-    footerRequestGate: "नया फाटक / ईमेल",
+    footerTagline:
+      "पूरे भारत में रेलवे फाटक का लाइव अनुमान और यात्रियों के ताज़ा अपडेट।",
+    footerSwitchCrossing: "फाटक बदलें",
+    footerQuickTour: "गाइड देखें",
+    footerEstimatesNote: "ट्रेन डेटा पर आधारित अनुमान",
+    footerRequestGate: "सुझाव / नया फाटक",
 
     // Dynamic Spotlight Tutorial
     tourSkip: "छोड़ें",
