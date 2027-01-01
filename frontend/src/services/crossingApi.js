@@ -65,6 +65,23 @@ export async function getCrossingStatus(crossingId) {
   return response.json();
 }
 
+// Public: load strong-history peak-hour insights (returns ready: false until enough history exists).
+export async function getCrossingInsights(crossingId) {
+  if (!crossingId) {
+    return null;
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/crossing/${crossingId}/insights`
+  );
+
+  if (!response.ok) {
+    return null;
+  }
+
+  return response.json();
+}
+
 // Public: anyone can read counts.
 // Signed-in users can also retrieve their own report.
 export async function getGateReports(crossingId) {

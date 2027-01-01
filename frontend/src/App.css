@@ -2201,6 +2201,78 @@ body {
   color: #08120e;
 }
 
+/* =========================================================
+   REPORT HELPER LINE & PEAK-HOUR INSIGHTS CARD
+   ========================================================= */
+
+.crowd-help {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #86948a;
+}
+
+.peak-hours-card {
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: #11141b;
+}
+
+.peak-hours-summary {
+  margin: 8px 0 12px;
+  font-size: 12.5px;
+  color: #d7dde5;
+}
+
+.peak-bars {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 6px;
+  align-items: end;
+}
+
+.peak-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.peak-bar-track {
+  width: 100%;
+  height: 58px;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+}
+
+.peak-bar-fill {
+  width: 100%;
+  border-radius: 6px 6px 0 0;
+  background: rgba(78, 222, 163, 0.45);
+  transition: height 0.25s ease;
+}
+
+.peak-bar-fill.hot {
+  background: #f5b942;
+}
+
+.peak-bar-label {
+  height: 12px;
+  font-size: 9px;
+  color: #7d8994;
+}
+
+.peak-hours-footnote {
+  margin-top: 10px;
+  font-size: 10.5px;
+  color: #7d8994;
+  text-align: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tour-spotlight,
   .tour-card {

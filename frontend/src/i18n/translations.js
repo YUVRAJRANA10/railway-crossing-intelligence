@@ -56,6 +56,8 @@ export const TRANSLATIONS = {
     gateOpen: "Gate Open",
     reportedGateOpen: "Reported Gate Open",
     commuterReportsTitle: "COMMUTER REPORTS",
+    commuterReportsHelp:
+      "Live reports from people near the gate for this current cycle.",
     discrepancySuffix:
       "Reports in this cycle may reflect a gate state that differs from the railway estimate.",
     discrepancyDownMsg:
@@ -134,6 +136,14 @@ export const TRANSLATIONS = {
       { before: "Tap ", bold: "Install app", after: " or Add to Home screen." },
       { before: "Confirm ", bold: "Install", after: " — CrossSense appears on your Home Screen." },
     ],
+
+    // Peak-Hour Insights (shown only once strong history exists)
+    peakHoursTitle: "PEAK CLOSURE HOURS",
+    peakHoursBadge: "HISTORY",
+    peakHoursSummary: (labels) => `Busiest recorded windows: ${labels}`,
+    avgClosureLabel: (mins) => `~${mins} min typical`,
+    peakHoursFootnote: (days, cycles) =>
+      `Based on ${cycles} recorded closures across ${days} days of visits.`,
 
     // Spotlight Tutorial
     tourSkip: "Skip",
@@ -227,6 +237,8 @@ export const TRANSLATIONS = {
     gateOpen: "गेट खुला",
     reportedGateOpen: "गेट खुला दर्ज किया",
     commuterReportsTitle: "यात्रियों की रिपोर्ट",
+    commuterReportsHelp:
+      "इस मौजूदा चक्र के लिए गेट के पास मौजूद लोगों की लाइव रिपोर्ट।",
     discrepancySuffix:
       "इस चक्र की रिपोर्ट रेलवे अनुमान से अलग स्थिति दर्शा सकती है।",
     discrepancyDownMsg:
@@ -304,6 +316,14 @@ export const TRANSLATIONS = {
       { before: "", bold: "Install app", after: " या Add to Home screen दबाएं।" },
       { before: "", bold: "Install", after: " की पुष्टि करें — CrossSense होम स्क्रीन पर आ जाएगा।" },
     ],
+
+    // Peak-Hour Insights (shown only once strong history exists)
+    peakHoursTitle: "सबसे व्यस्त बंद समय",
+    peakHoursBadge: "इतिहास",
+    peakHoursSummary: (labels) => `सबसे व्यस्त समय: ${labels}`,
+    avgClosureLabel: (mins) => `लगभग ${mins} मिनट औसत`,
+    peakHoursFootnote: (days, cycles) =>
+      `${days} दिनों के दौरान दर्ज ${cycles} बंद घटनाओं पर आधारित।`,
 
     // Spotlight Tutorial
     tourSkip: "छोड़ें",

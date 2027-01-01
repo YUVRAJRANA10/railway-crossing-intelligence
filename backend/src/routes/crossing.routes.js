@@ -2,6 +2,7 @@ const express = require("express");
 
 const {
   getCrossingStatus,
+  getCrossingInsights,
   getAllCrossings,
   createCrossing,
 } = require("../controllers/crossing.controller");
@@ -19,5 +20,8 @@ router.post("/", requireAuth, createCrossing);
 
 // Public: live prediction for a specific crossing.
 router.get("/:crossingId/status", getCrossingStatus);
+
+// Public: strong-history peak-hour insights (hidden on UI until ready: true).
+router.get("/:crossingId/insights", getCrossingInsights);
 
 module.exports = router;

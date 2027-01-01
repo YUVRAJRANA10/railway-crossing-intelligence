@@ -29,7 +29,12 @@ const {
   getActiveCycle,
   syncPredictionCycle,
 } = require("../services/predictionCycle.service");
+const PredictionCycle = require("../models/PredictionCycle");
+const { getOrFetch } = require("../services/cache.service");
+const { computePeakHourInsights } = require("../services/insights.service");
 const { broadcastCycleChanged } = require("../services/chatSocket.service");
+
+const INSIGHTS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour (zero RailRadar calls)
 
 const UPCOMING_WINDOW_HOURS = 2;
 
@@ -448,8 +453,44 @@ async function createCrossing(req, res, next) {
   }
 }
 
+// Public: peak closure-hour insights built strictly from recorded CLOSED cycles.
+// Returns `ready: false` until the crossing meets strong-history thresholds.
+async function getCrossingInsights(req, res, next) {
+  try {
+    const { crossingId } = req.params;
+    const crossing = await findCrossingById(crossingId);
+
+    const insights = await getOrFetch(
+      `insights:${crossing._id}`,
+      async () => {
+        const closedCycles = await PredictionCycle.find({
+          crossingId: crossing._id,
+          state: "CLOSED",
+        })
+          .select("closureStart closureEnd createdAt -_id")
+          .sort({ closureStart: -1 })
+          .limit(500)
+          .lean();
+
+        return computePeakHourInsights(closedCycles);
+      },
+      INSIGHTS_CACHE_TTL_MS,
+      { allowStaleFallback: true }
+    );
+
+    res.json({
+      success: true,
+      crossingId: crossing._id,
+      ...insights,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getCrossingStatus,
+  getCrossingInsights,
   getAllCrossings,
   createCrossing,
 };

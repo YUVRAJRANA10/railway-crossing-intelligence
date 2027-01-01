@@ -7,6 +7,7 @@ import CommuterFlash from "./components/CommuterFlash.jsx";
 import CrossSenseHeader from "./components/CrossSenseHeader.jsx";
 import CrossingStatusHero from "./components/CrossingStatusHero.jsx";
 import ChronoStream from "./components/ChronoStream.jsx";
+import PeakHoursCard from "./components/PeakHoursCard.jsx";
 import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx";
 import { useLanguage } from "./i18n/LanguageContext.jsx";
 
@@ -268,6 +269,9 @@ function App() {
             closures={data.closures || []}
           />
         </div>
+
+        {/* Strong-history peak-hour insights (stays hidden until >= 7 days & >= 20 closures) */}
+        <PeakHoursCard crossingId={crossingId} />
 
         {/* Public commuter feed */}
         <CommuterFlash

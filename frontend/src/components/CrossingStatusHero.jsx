@@ -391,6 +391,7 @@ function CrossingStatusHero({
 
       <div className="crowd-summary">
         <div className="crowd-title">{t.commuterReportsTitle}</div>
+        <div className="crowd-help">{t.commuterReportsHelp}</div>
 
         <div className="crowd-counts">
           <span>
