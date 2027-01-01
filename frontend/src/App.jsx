@@ -15,7 +15,7 @@ import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx"
 import { useLanguage } from "./i18n/LanguageContext.jsx";
 
 import {
-  getCrossings,
+  getCrossingBySlug,
   getCrossingStatus,
 } from "./services/crossingApi.js";
 
@@ -61,7 +61,6 @@ function App() {
   const [tourOpen, setTourOpen] = useState(false);
 
   // Crossing & location state
-  const [crossings, setCrossings] = useState([]);
   const [selectedCrossingId, setSelectedCrossingId] = useState("");
   const [needsLocationChoice, setNeedsLocationChoice] = useState(false);
   const [welcomePickerOpen, setWelcomePickerOpen] = useState(false);
@@ -110,42 +109,32 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // Load available crossings from MongoDB without calling RailRadar on any random station.
+  // Resolve initial crossing cleanly without downloading thousands of crossings
+  // and without calling RailRadar on any random station.
   useEffect(() => {
     let cancelled = false;
 
-    async function loadCrossings() {
+    async function resolveInitialCrossing() {
       try {
         setLoading(true);
         setError(null);
 
-        const crossingList = await getCrossings();
-
-        if (cancelled) return;
-
-        setCrossings(crossingList);
-
-        if (!crossingList || crossingList.length === 0) {
-          throw new Error("No active railway crossings are available.");
-        }
-
-        // 1. Honor shareable URL deep link (/c/<slug>) first.
+        // 1. Honor shareable URL deep link (/c/<slug>) directly from DB.
         const match = window.location.pathname.match(/^\/c\/([^/]+)\/?$/i);
         if (match) {
           const urlSlug = decodeURIComponent(match[1]).toLowerCase();
-          const bySlug = crossingList.find(
-            (crossing) => crossing.slug?.toLowerCase() === urlSlug
-          );
-          if (bySlug) {
+          const bySlug = await getCrossingBySlug(urlSlug);
+          if (cancelled) return;
+          if (bySlug?._id) {
             setSelectedCrossingId(bySlug._id);
             return;
           }
         }
 
-        // 2. Returning visitor: restore last-visited crossing instantly.
+        // 2. Returning visitor: restore last-visited crossing directly.
         try {
           const savedId = window.localStorage.getItem(LAST_CROSSING_KEY);
-          if (savedId && crossingList.some((c) => c._id === savedId)) {
+          if (savedId) {
             setSelectedCrossingId(savedId);
             return;
           }
@@ -153,24 +142,20 @@ function App() {
           // Ignore storage errors.
         }
 
-        // 3. Single crossing available: just open it directly.
-        if (crossingList.length === 1) {
-          setSelectedCrossingId(crossingList[0]._id);
-          return;
+        // 3. First-time visitor on "/": ask for location BEFORE spending RailRadar quota!
+        if (!cancelled) {
+          setNeedsLocationChoice(true);
+          setLoading(false);
         }
-
-        // 4. First-time visitor on "/": ask for location / crossing BEFORE spending RailRadar quota!
-        setNeedsLocationChoice(true);
-        setLoading(false);
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || "Failed to load railway crossings.");
+          setError(err.message || "Failed to initialize crossing.");
           setLoading(false);
         }
       }
     }
 
-    loadCrossings();
+    resolveInitialCrossing();
 
     return () => {
       cancelled = true;
@@ -198,6 +183,12 @@ function App() {
         }
       } catch (err) {
         if (!cancelled) {
+          // If a saved crossing ID was deleted/deactivated, gracefully fall back to location welcome.
+          try {
+            window.localStorage.removeItem(LAST_CROSSING_KEY);
+          } catch {
+            // Ignore storage errors.
+          }
           setError(err.message || "Failed to load crossing status.");
         }
       } finally {
@@ -254,7 +245,6 @@ function App() {
             }}
           />
           <CrossingPicker
-            crossings={crossings}
             selectedCrossingId={selectedCrossingId}
             onSelect={handleSelectCrossing}
             userCoords={userCoords}
@@ -336,9 +326,12 @@ function App() {
           />
         </div>
 
-        {/* Searchable crossing picker (auto-sorted by distance when GPS is known) */}
+        {/* Searchable server-side crossing picker (scales to tens of thousands of crossings!) */}
         <CrossingPicker
-          crossings={crossings}
+          activeCrossing={{
+            ...activeCrossing,
+            stationCode: data.station?.code,
+          }}
           selectedCrossingId={selectedCrossingId}
           onSelect={handleSelectCrossing}
           userCoords={userCoords}

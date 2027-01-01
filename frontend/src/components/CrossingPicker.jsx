@@ -1,15 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { getNearbyCrossings } from "../services/crossingApi.js";
+import {
+  getCrossings,
+  getCrossingLocations,
+  getNearbyCrossings,
+} from "../services/crossingApi.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const QUICK_CITIES = [
   "Lalru",
   "Ambala",
+  "Chandigarh",
   "Patiala",
   "Ludhiana",
   "Jalandhar",
   "Amritsar",
   "Bathinda",
+  "Delhi",
+  "Gurugram",
+  "Jammu",
 ];
 
 function computeHaversineKm(lat1, lon1, lat2, lon2) {
@@ -24,7 +32,7 @@ function computeHaversineKm(lat1, lon1, lat2, lon2) {
 }
 
 function CrossingPicker({
-  crossings = [],
+  activeCrossing = null,
   selectedCrossingId,
   onSelect,
   userCoords = null,
@@ -37,7 +45,10 @@ function CrossingPicker({
   const { t } = useLanguage();
   const [internalOpen, setInternalOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [selectedDistrict, setSelectedDistrict] = useState("ALL");
+  const [selectedState, setSelectedState] = useState("ALL");
+  const [locations, setLocations] = useState([]);
+  const [results, setResults] = useState([]);
+  const [listLoading, setListLoading] = useState(false);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState("");
   const [apiDistanceMap, setApiDistanceMap] = useState({});
@@ -65,16 +76,72 @@ function CrossingPicker({
     return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen]);
 
-  const currentCrossing =
-    crossings.find((c) => c._id === selectedCrossingId) || crossings[0];
+  // Fetch dynamic state summary counts whenever modal opens.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    getCrossingLocations()
+      .then((locs) => {
+        if (!cancelled) setLocations(locs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
-  // Auto-compute distances client-side whenever we have saved user GPS coordinates.
+  // Server-side search / state filter / nearby list (scales smoothly to 50,000+ crossings!).
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const trimmed = query.trim();
+    const timer = window.setTimeout(async () => {
+      setListLoading(true);
+      try {
+        let fetched = [];
+        if (!trimmed && selectedState === "ALL" && userCoords) {
+          fetched = await getNearbyCrossings(
+            userCoords.latitude,
+            userCoords.longitude,
+            50
+          );
+          const nextMap = {};
+          for (const item of fetched) {
+            if (item.distanceKm != null) nextMap[item._id] = item.distanceKm;
+          }
+          if (!cancelled) setApiDistanceMap(nextMap);
+        } else {
+          fetched = await getCrossings({
+            q: trimmed || undefined,
+            state: selectedState !== "ALL" ? selectedState : undefined,
+            limit: 60,
+          });
+        }
+        if (!cancelled) setResults(fetched);
+      } catch {
+        if (!cancelled) setNearbyError(t.geoError);
+      } finally {
+        if (!cancelled) setListLoading(false);
+      }
+    }, trimmed ? 220 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, query, selectedState, userCoords, t.geoError]);
+
+  const totalCrossingsCount = useMemo(() => {
+    return locations.reduce((sum, s) => sum + (s.count || 0), 0);
+  }, [locations]);
+
   const distanceMap = useMemo(() => {
-    if (Object.keys(apiDistanceMap).length > 0) return apiDistanceMap;
-    if (!userCoords) return {};
-    const map = {};
-    for (const c of crossings) {
+    if (!userCoords) return apiDistanceMap;
+    const map = { ...apiDistanceMap };
+    for (const c of results) {
       if (
+        map[c._id] == null &&
         typeof c.location?.latitude === "number" &&
         typeof c.location?.longitude === "number"
       ) {
@@ -87,54 +154,32 @@ function CrossingPicker({
       }
     }
     return map;
-  }, [apiDistanceMap, userCoords, crossings]);
+  }, [apiDistanceMap, userCoords, results]);
 
-  const activeDistanceKm =
-    currentCrossing && distanceMap[currentCrossing._id] != null
-      ? distanceMap[currentCrossing._id]
-      : null;
-
-  const districts = useMemo(() => {
-    const set = new Set();
-    for (const c of crossings) {
-      if (c.district) set.add(c.district);
+  const activeDistanceKm = useMemo(() => {
+    if (
+      !userCoords ||
+      typeof activeCrossing?.location?.latitude !== "number" ||
+      typeof activeCrossing?.location?.longitude !== "number"
+    ) {
+      return null;
     }
-    return ["ALL", ...Array.from(set).sort()];
-  }, [crossings]);
+    return computeHaversineKm(
+      userCoords.latitude,
+      userCoords.longitude,
+      activeCrossing.location.latitude,
+      activeCrossing.location.longitude
+    );
+  }, [userCoords, activeCrossing]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = crossings.filter((c) => {
-      if (selectedDistrict !== "ALL" && c.district !== selectedDistrict) {
-        return false;
-      }
-      if (!q) return true;
-      const haystack = [
-        c.name,
-        c.gateNumber,
-        c.city,
-        c.district,
-        c.area,
-        c.roadName,
-        c.state,
-        c.dataSource?.stationCode,
-        c.dataSource?.stationName,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
+  const sortedResults = useMemo(() => {
+    if (Object.keys(distanceMap).length === 0) return results;
+    return [...results].sort((a, b) => {
+      const da = distanceMap[a._id] ?? Infinity;
+      const db = distanceMap[b._id] ?? Infinity;
+      return da - db;
     });
-
-    if (Object.keys(distanceMap).length > 0) {
-      return [...list].sort((a, b) => {
-        const da = distanceMap[a._id] ?? Infinity;
-        const db = distanceMap[b._id] ?? Infinity;
-        return da - db;
-      });
-    }
-    return list;
-  }, [crossings, query, selectedDistrict, distanceMap]);
+  }, [results, distanceMap]);
 
   async function handleFindNearest() {
     setNearbyError("");
@@ -149,14 +194,15 @@ function CrossingPicker({
         try {
           const { latitude, longitude } = position.coords;
           onCoordsUpdate?.({ latitude, longitude });
-          const results = await getNearbyCrossings(latitude, longitude, 50);
+          setSelectedState("ALL");
+          setQuery("");
+          const nearby = await getNearbyCrossings(latitude, longitude, 50);
           const nextMap = {};
-          for (const item of results) {
-            nextMap[item._id] = item.distanceKm;
+          for (const item of nearby) {
+            if (item.distanceKm != null) nextMap[item._id] = item.distanceKm;
           }
           setApiDistanceMap(nextMap);
-          setSelectedDistrict("ALL");
-          setQuery("");
+          setResults(nearby);
         } catch {
           setNearbyError(t.geoError);
         } finally {
@@ -171,13 +217,9 @@ function CrossingPicker({
     );
   }
 
-  if (crossings.length <= 1 && !externalOpen) {
-    return null;
-  }
-
   return (
     <>
-      {!hideTrigger && crossings.length > 1 && (
+      {!hideTrigger && (
         <div className="crossing-picker-bar">
           <button
             type="button"
@@ -188,9 +230,11 @@ function CrossingPicker({
               {t.changeCrossing}
             </span>
             <strong className="crossing-picker-trigger-value">
-              {currentCrossing?.name || t.selectCrossing}
-              {currentCrossing?.dataSource?.stationCode
-                ? ` • ${currentCrossing.dataSource.stationCode}`
+              {activeCrossing?.name || t.selectCrossing}
+              {activeCrossing?.stationCode
+                ? ` • ${activeCrossing.stationCode}`
+                : activeCrossing?.dataSource?.stationCode
+                ? ` • ${activeCrossing.dataSource.stationCode}`
                 : ""}
               {activeDistanceKm != null ? ` • ${activeDistanceKm} km` : ""}
             </strong>
@@ -220,7 +264,9 @@ function CrossingPicker({
                   {t.pickerTitle}
                 </h2>
                 <p className="install-modal-subtitle">
-                  {t.pickerSubtitle(crossings.length)}
+                  {totalCrossingsCount > 0
+                    ? t.pickerSubtitle(totalCrossingsCount)
+                    : t.pickerSearchPlaceholder}
                 </p>
               </div>
               <button
@@ -258,6 +304,33 @@ function CrossingPicker({
               </div>
             )}
 
+            {locations.length > 1 && (
+              <div className="picker-chips">
+                <button
+                  type="button"
+                  className={`picker-chip ${selectedState === "ALL" ? "active" : ""}`}
+                  onClick={() => setSelectedState("ALL")}
+                >
+                  {t.allDistricts}
+                </button>
+                {locations.map((loc) => (
+                  <button
+                    key={loc.state}
+                    type="button"
+                    className={`picker-chip ${
+                      selectedState === loc.state ? "active" : ""
+                    }`}
+                    onClick={() => {
+                      setSelectedState(loc.state);
+                      setQuery("");
+                    }}
+                  >
+                    {loc.state} ({loc.count})
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="picker-chips" aria-label={t.popularCities}>
               {QUICK_CITIES.map((cityName) => (
                 <button
@@ -269,7 +342,7 @@ function CrossingPicker({
                       : ""
                   }`}
                   onClick={() => {
-                    setSelectedDistrict("ALL");
+                    setSelectedState("ALL");
                     setQuery(
                       query.trim().toLowerCase() === cityName.toLowerCase()
                         ? ""
@@ -282,75 +355,52 @@ function CrossingPicker({
               ))}
             </div>
 
-            {districts.length > 2 && districts.length <= 12 && (
-              <div className="picker-chips">
-                {districts.map((dist) => (
-                  <button
-                    key={dist}
-                    type="button"
-                    className={`picker-chip ${
-                      selectedDistrict === dist ? "active" : ""
-                    }`}
-                    onClick={() => setSelectedDistrict(dist)}
-                  >
-                    {dist === "ALL" ? t.allDistricts : dist}
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="picker-list">
-              {filtered.length === 0 ? (
+              {listLoading ? (
+                <div className="picker-empty">{t.connecting}</div>
+              ) : sortedResults.length === 0 ? (
                 <div className="picker-empty">{t.pickerEmpty}</div>
               ) : (
-                <>
-                  {filtered.slice(0, 60).map((item) => {
-                    const isSelected = item._id === selectedCrossingId;
-                    const dist = distanceMap[item._id];
-                    const subtitle = [
-                      item.area,
-                      item.city,
-                      item.district,
-                      item.dataSource?.stationCode,
-                    ]
-                      .filter(Boolean)
-                      .join(" • ");
+                sortedResults.map((item) => {
+                  const isSelected = item._id === selectedCrossingId;
+                  const dist = distanceMap[item._id];
+                  const subtitle = [
+                    item.area,
+                    item.city,
+                    item.district,
+                    item.state,
+                    item.dataSource?.stationCode,
+                  ]
+                    .filter(Boolean)
+                    .join(" • ");
 
-                    return (
-                      <button
-                        key={item._id}
-                        type="button"
-                        className={`picker-item ${
-                          isSelected ? "selected" : ""
-                        }`}
-                        onClick={() => {
-                          onSelect(item);
-                          closeModal();
-                        }}
-                      >
-                        <div className="picker-item-main">
-                          <span className="picker-item-name">
-                            {item.name}
-                            {item.gateNumber
-                              ? ` (${t.gateWord} ${item.gateNumber})`
-                              : ""}
-                          </span>
-                          {subtitle && (
-                            <span className="picker-item-meta">{subtitle}</span>
-                          )}
-                        </div>
-                        {dist != null && (
-                          <span className="picker-item-dist">{dist} km</span>
+                  return (
+                    <button
+                      key={item._id}
+                      type="button"
+                      className={`picker-item ${isSelected ? "selected" : ""}`}
+                      onClick={() => {
+                        onSelect(item);
+                        closeModal();
+                      }}
+                    >
+                      <div className="picker-item-main">
+                        <span className="picker-item-name">
+                          {item.name}
+                          {item.gateNumber
+                            ? ` (${t.gateWord} ${item.gateNumber})`
+                            : ""}
+                        </span>
+                        {subtitle && (
+                          <span className="picker-item-meta">{subtitle}</span>
                         )}
-                      </button>
-                    );
-                  })}
-                  {filtered.length > 60 && (
-                    <div className="picker-empty">
-                      Showing 60 of {filtered.length} — search or tap Nearest to narrow down.
-                    </div>
-                  )}
-                </>
+                      </div>
+                      {dist != null && (
+                        <span className="picker-item-dist">{dist} km</span>
+                      )}
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>

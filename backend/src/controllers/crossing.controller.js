@@ -425,17 +425,22 @@ async function getAllCrossings(req, res, next) {
       ];
     }
 
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+
     const crossings = await Crossing.find(filter)
       .select(
         "name slug gateNumber state district city area roadName corridor trackCount location source dataSource"
       )
       .sort({ state: 1, district: 1, name: 1 })
-      .limit(2000)
+      .limit(limit)
       .lean();
+
+    const totalCount = await Crossing.countDocuments({ isActive: true });
 
     res.json({
       success: true,
       count: crossings.length,
+      totalCount,
       crossings,
     });
   } catch (error) {

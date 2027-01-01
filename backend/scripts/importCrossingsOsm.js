@@ -22,6 +22,29 @@ const NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse";
 const USER_AGENT = "CrossSense-Importer/1.0 (https://ashy-rock-0cb2fae00.4.azurestaticapps.net)";
 const DEDUP_RADIUS_METERS = 60;
 const MAX_STATION_DIST_KM = 15;
+const STATE_NAMES = {
+  "IN-PB": "Punjab",
+  "IN-HR": "Haryana",
+  "IN-CH": "Chandigarh",
+  "IN-HP": "Himachal Pradesh",
+  "IN-DL": "Delhi",
+  "IN-JK": "Jammu and Kashmir",
+  "IN-RJ": "Rajasthan",
+  "IN-UP": "Uttar Pradesh",
+  "IN-UK": "Uttarakhand",
+};
+
+const NEIGHBOR_STATES = {
+  "IN-PB": ["IN-CH", "IN-HR", "IN-HP", "IN-RJ", "IN-JK"],
+  "IN-HR": ["IN-PB", "IN-CH", "IN-DL", "IN-UP", "IN-RJ", "IN-HP", "IN-UK"],
+  "IN-CH": ["IN-PB", "IN-HR", "IN-HP"],
+  "IN-HP": ["IN-PB", "IN-HR", "IN-JK", "IN-UK", "IN-CH"],
+  "IN-DL": ["IN-HR", "IN-UP"],
+  "IN-JK": ["IN-PB", "IN-HP"],
+  "IN-RJ": ["IN-PB", "IN-HR", "IN-UP"],
+  "IN-UP": ["IN-HR", "IN-DL", "IN-UK", "IN-RJ"],
+};
+
 const GEO_CACHE_PATH = path.resolve(__dirname, ".osm_geocode_cache.json");
 
 function parseArgs(argv) {
@@ -197,21 +220,18 @@ async function main() {
   const stationFilter = args.near
     ? `(around:${Math.round((args.near.radiusKm + 15) * 1000)},${args.near.lat},${args.near.lon})`
     : `(area.st_all)`;
+  const neighborCodes = NEIGHBOR_STATES[args.state] || [];
+  const stationAreas = [args.state, ...neighborCodes]
+    .map((code) => `area["ISO3166-2"="${code}"]["admin_level"="4"];`)
+    .join("\n        ");
   const stationHeader = args.near
     ? ""
-    : args.state === "IN-PB"
-    ? `(
-        area["ISO3166-2"="IN-PB"]["admin_level"="4"];
-        area["ISO3166-2"="IN-CH"]["admin_level"="4"];
-        area["ISO3166-2"="IN-HR"]["admin_level"="4"];
-        area["ISO3166-2"="IN-HP"]["admin_level"="4"];
-        area["ISO3166-2"="IN-RJ"]["admin_level"="4"];
-        area["ISO3166-2"="IN-JK"]["admin_level"="4"];
-      )->.st_all;`
-    : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.st_all;`;
+    : `(
+        ${stationAreas}
+      )->.st_all;`;
 
   const stationsQL = `
-    [out:json][timeout:120];
+    [out:json][timeout:180];
     ${stationHeader}
     (
       node["railway"="station"]${stationFilter};
@@ -313,7 +333,7 @@ async function main() {
     const area = geoInfo?.area || null;
     const city = cleanCityLabel(geoInfo?.city || nearest.name || null);
     const district = geoInfo?.district || null;
-    const state = geoInfo?.state || (args.state === "IN-PB" ? "Punjab" : null);
+    const state = geoInfo?.state || STATE_NAMES[args.state] || args.state;
     const dir = compassDirection(nearest.lat, nearest.lon, cl.lat, cl.lon);
     const distLabel = `${Number(nearest.distKm.toFixed(1))} km ${dir}`;
     const stationLabel = cleanCityLabel(nearest.name) || nearest.code;

@@ -36,9 +36,16 @@ async function getAuthHeaders() {
   };
 }
 
-// Public: load available crossings.
-export async function getCrossings() {
-  const response = await fetch(`${API_URL}/api/crossing/list`);
+// Public: load available crossings (supports optional server-side search & state filters).
+export async function getCrossings(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set("q", params.q);
+  if (params.state) qs.set("state", params.state);
+  if (params.district) qs.set("district", params.district);
+  if (params.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  const response = await fetch(`${API_URL}/api/crossing/list${suffix}`);
 
   if (!response.ok) {
     throw new Error("Failed to fetch crossings");
@@ -46,6 +53,25 @@ export async function getCrossings() {
 
   const data = await response.json();
   return data.crossings;
+}
+
+// Public: resolve crossing metadata by shareable slug.
+export async function getCrossingBySlug(slug) {
+  if (!slug) return null;
+  const response = await fetch(
+    `${API_URL}/api/crossing/slug/${encodeURIComponent(slug)}`
+  );
+  if (!response.ok) return null;
+  const data = await response.json();
+  return data.crossing || null;
+}
+
+// Public: fetch State -> District -> City summary counts.
+export async function getCrossingLocations() {
+  const response = await fetch(`${API_URL}/api/crossing/locations`);
+  if (!response.ok) return [];
+  const data = await response.json();
+  return data.locations || [];
 }
 
 // Public: load nearest crossings sorted by distance in km.
