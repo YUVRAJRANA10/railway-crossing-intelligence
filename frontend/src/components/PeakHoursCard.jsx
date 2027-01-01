@@ -39,60 +39,63 @@ function PeakHoursCard({ crossingId }) {
 
   return (
     <section className="peak-hours-card" aria-label={t.peakHoursTitle}>
-      <div className="section-header">
-        <div className="section-title">
-          <span className="section-icon">▤</span>
-          <span>{t.peakHoursTitle}</span>
-        </div>
-        <span className="section-meta">{t.peakHoursBadge}</span>
+      <div className="section-header" style={{ marginBottom: 4 }}>
+        <h2 className="section-title">{t.peakHoursTitle}</h2>
+        <span className="peak-badge">{t.peakHoursBadge}</span>
       </div>
 
       {peakLabels && (
         <p className="peak-hours-summary">
           {t.peakHoursSummary(peakLabels)}
           {insights.avgDurationMinutes != null && (
-            <>
-              {" "}
-              • {t.avgClosureLabel(insights.avgDurationMinutes)}
-            </>
+            <> • {t.avgClosureLabel(insights.avgDurationMinutes)}</>
           )}
         </p>
       )}
 
       <div className="peak-bars" role="list">
-        {insights.buckets.map((bucket) => (
-          <div
-            className="peak-bar-col"
-            key={bucket.index}
-            role="listitem"
-            title={`${bucket.label}: ${bucket.count}`}
-          >
-            <div className="peak-bar-track">
-              <div
-                className={`peak-bar-fill ${
-                  bucket.intensity >= 0.75 ? "hot" : ""
-                }`}
-                style={{
-                  height: `${Math.max(
-                    bucket.count > 0 ? 12 : 4,
-                    Math.round(bucket.intensity * 100)
-                  )}%`,
-                }}
-              />
+        {insights.buckets.map((bucket) => {
+          const barClass =
+            bucket.intensity >= 0.75
+              ? "hot"
+              : bucket.intensity >= 0.5
+              ? "mid"
+              : bucket.count === 0
+              ? "low"
+              : "";
+
+          return (
+            <div
+              className="peak-bar-col"
+              key={bucket.index}
+              role="listitem"
+              title={`${bucket.label}: ${bucket.count}`}
+            >
+              <div className="peak-bar-track">
+                <div
+                  className={`peak-bar-fill ${barClass}`}
+                  style={{
+                    height: `${Math.max(
+                      bucket.count > 0 ? 14 : 8,
+                      Math.round(bucket.intensity * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
+              <span className="peak-bar-label">
+                {bucket.index % 2 === 0
+                  ? bucket.startHour === 0
+                    ? "12A"
+                    : bucket.startHour === 12
+                    ? "12P"
+                    : bucket.startHour > 12
+                    ? `${bucket.startHour - 12}P`
+                    : `${bucket.startHour}A`
+                  : ""}
+              </span>
             </div>
-            <span className="peak-bar-label">
-              {bucket.index % 2 === 0
-                ? bucket.startHour === 0
-                  ? "12a"
-                  : bucket.startHour === 12
-                  ? "12p"
-                  : bucket.startHour > 12
-                  ? `${bucket.startHour - 12}p`
-                  : `${bucket.startHour}a`
-                : ""}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="peak-hours-footnote">

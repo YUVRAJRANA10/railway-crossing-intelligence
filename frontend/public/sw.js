@@ -1,10 +1,11 @@
-// Minimal, safety-first service worker for CrossSense PWA installability.
+// Minimal, safety-first service worker for PhatakLive PWA installability.
 // Strictly caches ONLY the static app shell — never caches live API, Socket.IO, or auth traffic.
-const CACHE_NAME = "crosssense-shell-v1";
+const CACHE_NAME = "phataklive-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
+  "/logo-mark.svg",
   "/favicon.png",
   "/pwa-192x192.png",
   "/pwa-512x512.png",
@@ -39,7 +40,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
-  // Never touch non-GET requests or cross-origin requests (backend API, Socket.IO, Firebase, fonts, etc.).
+  // Never touch non-GET requests or cross-origin requests (backend API, Socket.IO, Firebase, tiles, fonts).
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;

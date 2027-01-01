@@ -16,6 +16,7 @@ import { useLanguage } from "./i18n/LanguageContext.jsx";
 
 import {
   getCrossingBySlug,
+  getCrossingLocations,
   getCrossingStatus,
 } from "./services/crossingApi.js";
 
@@ -60,6 +61,13 @@ function App() {
   // Onboarding spotlight tour state
   const [tourOpen, setTourOpen] = useState(false);
 
+  // Dynamic network summary counts (zero RailRadar cost — Mongo aggregation only)
+  const [totalCrossings, setTotalCrossings] = useState(null);
+  const [stateCount, setStateCount] = useState(null);
+
+  // Live hero status tone synced to navbar headlight dot & mini-map pin
+  const [statusTone, setStatusTone] = useState("clear");
+
   // Crossing & location state
   const [selectedCrossingId, setSelectedCrossingId] = useState("");
   const [needsLocationChoice, setNeedsLocationChoice] = useState(false);
@@ -92,6 +100,21 @@ function App() {
     }
   };
 
+  // Load lightweight pan-India crossing count once for the navbar & welcome badge.
+  useEffect(() => {
+    let cancelled = false;
+    getCrossingLocations()
+      .then((locs) => {
+        if (cancelled || !Array.isArray(locs) || locs.length === 0) return;
+        setStateCount(locs.length);
+        setTotalCrossings(locs.reduce((sum, s) => sum + (s.count || 0), 0));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Restore the Firebase authentication session.
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
@@ -119,7 +142,6 @@ function App() {
         setLoading(true);
         setError(null);
 
-        // 1. Honor shareable URL deep link (/c/<slug>) directly from DB.
         const match = window.location.pathname.match(/^\/c\/([^/]+)\/?$/i);
         if (match) {
           const urlSlug = decodeURIComponent(match[1]).toLowerCase();
@@ -131,7 +153,6 @@ function App() {
           }
         }
 
-        // 2. Returning visitor: restore last-visited crossing directly.
         try {
           const savedId = window.localStorage.getItem(LAST_CROSSING_KEY);
           if (savedId) {
@@ -142,7 +163,6 @@ function App() {
           // Ignore storage errors.
         }
 
-        // 3. First-time visitor on "/": ask for location BEFORE spending RailRadar quota!
         if (!cancelled) {
           setNeedsLocationChoice(true);
           setLoading(false);
@@ -164,9 +184,7 @@ function App() {
 
   // Load train information whenever the selected crossing changes.
   useEffect(() => {
-    if (!selectedCrossingId) {
-      return;
-    }
+    if (!selectedCrossingId) return;
 
     let cancelled = false;
 
@@ -177,13 +195,11 @@ function App() {
         setData(null);
 
         const response = await getCrossingStatus(selectedCrossingId);
-
         if (!cancelled) {
           setData(response);
         }
       } catch (err) {
         if (!cancelled) {
-          // If a saved crossing ID was deleted/deactivated, gracefully fall back to location welcome.
           try {
             window.localStorage.removeItem(LAST_CROSSING_KEY);
           } catch {
@@ -220,8 +236,8 @@ function App() {
     return (
       <main className="app-shell">
         <div className="loading-screen">
-          <div className="loading-dot"></div>
-          {t.initializing}
+          <div className="loading-dot" />
+          <span className="loading-label">{t.initializing}</span>
         </div>
       </main>
     );
@@ -230,34 +246,34 @@ function App() {
   // First-time visitor location selector (runs before any RailRadar API call!).
   if (needsLocationChoice && !selectedCrossingId) {
     return (
-      <main className="app-shell">
-        <div className="dashboard">
-          <CrossSenseHeader user={user} />
-          <LocationWelcome
-            onSelectCrossing={handleSelectCrossing}
-            onOpenManualPicker={(coords = null, errMsg = "") => {
-              if (coords) {
-                setUserCoords(coords);
-                saveUserCoords(coords);
-              }
-              setWelcomePickerError(errMsg || "");
-              setWelcomePickerOpen(true);
-            }}
-          />
-          <CrossingPicker
-            selectedCrossingId={selectedCrossingId}
-            onSelect={handleSelectCrossing}
-            userCoords={userCoords}
-            onCoordsUpdate={(coords) => {
+      <main className="app-shell" style={{ paddingBottom: 0 }}>
+        <CrossSenseHeader user={user} crossingCount={totalCrossings} />
+        <LocationWelcome
+          totalCrossings={totalCrossings}
+          stateCount={stateCount}
+          onSelectCrossing={handleSelectCrossing}
+          onOpenManualPicker={(coords = null, errMsg = "") => {
+            if (coords) {
               setUserCoords(coords);
               saveUserCoords(coords);
-            }}
-            externalOpen={welcomePickerOpen}
-            onExternalClose={() => setWelcomePickerOpen(false)}
-            initialError={welcomePickerError}
-            hideTrigger
-          />
-        </div>
+            }
+            setWelcomePickerError(errMsg || "");
+            setWelcomePickerOpen(true);
+          }}
+        />
+        <CrossingPicker
+          selectedCrossingId={selectedCrossingId}
+          onSelect={handleSelectCrossing}
+          userCoords={userCoords}
+          onCoordsUpdate={(coords) => {
+            setUserCoords(coords);
+            saveUserCoords(coords);
+          }}
+          externalOpen={welcomePickerOpen}
+          onExternalClose={() => setWelcomePickerOpen(false)}
+          initialError={welcomePickerError}
+          hideTrigger
+        />
       </main>
     );
   }
@@ -265,9 +281,10 @@ function App() {
   if (loading) {
     return (
       <main className="app-shell">
+        <CrossSenseHeader user={user} crossingCount={totalCrossings} />
         <div className="loading-screen">
-          <div className="loading-dot"></div>
-          {t.connecting}
+          <div className="loading-dot" />
+          <span className="loading-label">{t.connecting}</span>
         </div>
       </main>
     );
@@ -276,14 +293,16 @@ function App() {
   if (error) {
     return (
       <main className="app-shell">
+        <CrossSenseHeader user={user} crossingCount={totalCrossings} />
         <div className="error-screen">
           <div className="error-icon">!</div>
-
           <h1>{t.connectionErrorTitle}</h1>
-
           <p>{error}</p>
-
-          <button type="button" onClick={() => window.location.reload()}>
+          <button
+            type="button"
+            className="primary-cta-btn"
+            onClick={() => window.location.reload()}
+          >
             {t.retry}
           </button>
         </div>
@@ -298,51 +317,79 @@ function App() {
   const activeCrossing = data.crossing;
   const crossingId = activeCrossing._id || activeCrossing.id;
 
+  const identityMetaParts = [
+    activeCrossing.corridor,
+    activeCrossing.trackCount > 1
+      ? t.multiTracksLabel(activeCrossing.trackCount)
+      : null,
+    activeCrossing.district,
+  ].filter(Boolean);
+
   return (
     <main className="app-shell">
-      <div className="dashboard">
-        {/* Header with Google sign-in / user account */}
-        <CrossSenseHeader user={user} onStartTour={() => setTourOpen(true)} />
+      {/* Signature Vector-Train Navbar */}
+      <CrossSenseHeader
+        user={user}
+        crossingCount={totalCrossings}
+        statusTone={statusTone}
+        onStartTour={() => setTourOpen(true)}
+      />
 
-        {/* Crossing identity bar + visible mini-map thumbnail in top corner */}
-        <div className="crossing-top-strip">
-          <div className="location-label crossing-top-label">
-            <span>{activeCrossing.name.toUpperCase()}</span>
-            {activeCrossing.gateNumber && (
-              <>
-                <span>•</span>
-                <span>
-                  {t.gateWord} {activeCrossing.gateNumber}
-                </span>
-              </>
-            )}
-            <span>•</span>
-            <span>{data.station?.code || t.stationFallback}</span>
-          </div>
+      {/* Obvious Separate Full-Width Location Bar */}
+      <CrossingPicker
+        activeCrossing={{
+          ...activeCrossing,
+          stationCode: data.station?.code,
+        }}
+        selectedCrossingId={selectedCrossingId}
+        onSelect={handleSelectCrossing}
+        userCoords={userCoords}
+        onCoordsUpdate={(coords) => {
+          setUserCoords(coords);
+          saveUserCoords(coords);
+        }}
+        statusTone={statusTone}
+      />
 
-          <CrossingMapButton
-            crossing={activeCrossing}
-            stationCode={data.station?.code}
-          />
-        </div>
+      {/* Main Responsive 12-Col Grid */}
+      <div className="container-max dashboard-main">
+        <div className="dashboard-col-left">
+          {/* Crossing Identity Strip + Watermark-Free Mini-Map */}
+          <section className="identity-card">
+            <div className="identity-info">
+              <div className="identity-badges">
+                {activeCrossing.gateNumber && (
+                  <span className="badge-gate">
+                    {t.gateWord} {activeCrossing.gateNumber}
+                  </span>
+                )}
+                {data.station?.code && (
+                  <span className="badge-station">{data.station.code}</span>
+                )}
+                {typeof activeCrossing.location?.latitude === "number" &&
+                  typeof activeCrossing.location?.longitude === "number" && (
+                    <span className="identity-coords">
+                      {activeCrossing.location.latitude.toFixed(4)}° N,{" "}
+                      {activeCrossing.location.longitude.toFixed(4)}° E
+                    </span>
+                  )}
+              </div>
 
-        {/* Searchable server-side crossing picker (scales to tens of thousands of crossings!) */}
-        <CrossingPicker
-          activeCrossing={{
-            ...activeCrossing,
-            stationCode: data.station?.code,
-          }}
-          selectedCrossingId={selectedCrossingId}
-          onSelect={handleSelectCrossing}
-          userCoords={userCoords}
-          onCoordsUpdate={(coords) => {
-            setUserCoords(coords);
-            saveUserCoords(coords);
-          }}
-        />
+              <h1 className="identity-title">{activeCrossing.name}</h1>
 
-        <div className="dashboard-grid">
-          {/* Estimated crossing status and community reports */}
+              {identityMetaParts.length > 0 && (
+                <p className="identity-meta">{identityMetaParts.join(" • ")}</p>
+              )}
+            </div>
+
+            <CrossingMapButton
+              crossing={activeCrossing}
+              stationCode={data.station?.code}
+              statusTone={statusTone}
+            />
+          </section>
+
+          {/* Primary Estimated Crossing Status Hero & Live Votes */}
           <CrossingStatusHero
             trains={data.trains || []}
             crossingId={crossingId}
@@ -352,6 +399,7 @@ function App() {
             dataComplete={data.dataComplete}
             dataWarning={data.dataWarning}
             freshness={data.freshness}
+            onStatusToneChange={setStatusTone}
             onCycleChanged={(payload) => {
               setData((current) =>
                 current
@@ -365,27 +413,29 @@ function App() {
             }}
           />
 
-          {/* Train timeline */}
+          {/* Strong-history peak-hour insights (stays hidden until >= 7 days & >= 20 closures) */}
+          <PeakHoursCard crossingId={crossingId} />
+        </div>
+
+        <div className="dashboard-col-right">
+          {/* Train Timeline (Next 2 Hours) */}
           <ChronoStream
             trains={data.trains || []}
             closures={data.closures || []}
           />
         </div>
-
-        {/* Strong-history peak-hour insights (stays hidden until >= 7 days & >= 20 closures) */}
-        <PeakHoursCard crossingId={crossingId} />
-
-        {/* Public commuter feed */}
-        <CommuterFlash
-          crossingId={crossingId}
-          crossingName={activeCrossing.name}
-          gateNumber={activeCrossing.gateNumber}
-          user={user}
-        />
-
-        {/* First-time live spotlight tutorial (also replayable via ? button) */}
-        <SpotlightTour open={tourOpen} onClose={() => setTourOpen(false)} />
       </div>
+
+      {/* Commuter Flash Pill FAB + Live Chat Sheet */}
+      <CommuterFlash
+        crossingId={crossingId}
+        crossingName={activeCrossing.name}
+        gateNumber={activeCrossing.gateNumber}
+        user={user}
+      />
+
+      {/* First-time live spotlight tutorial (also replayable via ? button) */}
+      <SpotlightTour open={tourOpen} onClose={() => setTourOpen(false)} />
     </main>
   );
 }

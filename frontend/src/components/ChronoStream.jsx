@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 function formatShortTime(dateValue) {
@@ -39,18 +40,35 @@ function getContinuousClosureBlocks(trains = [], closures = []) {
     .filter(Boolean);
 }
 
+function WarningIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 3.5 2.8 20h18.4L12 3.5Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M12 9.5v4.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
+
 function ChronoStream({ trains, closures = [] }) {
   const { t } = useLanguage();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   if (!trains || trains.length === 0) {
     return (
       <section className="chrono-stream" data-tour="chrono-stream">
         <div className="section-header">
-          <div className="section-title">
-            <span className="section-icon">⌁</span>
-            <span>{t.upcomingTrains}</span>
-          </div>
-
+          <h2 className="section-title">{t.upcomingTrains}</h2>
           <span className="section-meta">{t.nextTwoHours}</span>
         </div>
 
@@ -64,12 +82,8 @@ function ChronoStream({ trains, closures = [] }) {
   return (
     <section className="chrono-stream" data-tour="chrono-stream">
       <div className="section-header">
-        <div className="section-title">
-          <span className="section-icon">⌁</span>
-          <span>{t.upcomingTrains}</span>
-        </div>
-
-        <span className="section-meta">{t.nextTwoHours}</span>
+        <h2 className="section-title">{t.upcomingTrains}</h2>
+        <span className="section-meta">{t.trainCountLabel(trains.length)}</span>
       </div>
 
       {continuousBlocks.length > 0 && (
@@ -80,16 +94,21 @@ function ChronoStream({ trains, closures = [] }) {
               key={`${block.start}-${block.end}-${idx}`}
               role="status"
             >
-              <div className="continuous-closure-title">
-                {t.continuousTitle(block.count)}
-              </div>
-              <div className="continuous-closure-meta">
-                {t.continuousMeta(
-                  formatShortTime(block.start),
-                  formatShortTime(block.end),
-                  block.durationMinutes,
-                  block.trainNumbers.join(", ")
-                )}
+              <span className="continuous-closure-icon">
+                <WarningIcon />
+              </span>
+              <div>
+                <div className="continuous-closure-title">
+                  {t.continuousTitle(block.count)}
+                </div>
+                <div className="continuous-closure-meta">
+                  {t.continuousMeta(
+                    formatShortTime(block.start),
+                    formatShortTime(block.end),
+                    block.durationMinutes,
+                    block.trainNumbers.join(", ")
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -106,40 +125,83 @@ function ChronoStream({ trains, closures = [] }) {
             crossing?.scheduledArrival;
 
           const arrival = rawArrival ? new Date(rawArrival) : null;
-
           const closureStart = item.closure?.start
             ? new Date(item.closure.start)
             : null;
+          const closureEnd = item.closure?.end ? new Date(item.closure.end) : null;
 
-          const closureEnd = item.closure?.end
-            ? new Date(item.closure.end)
+          const isActiveWindow =
+            closureStart &&
+            closureEnd &&
+            nowMs >= closureStart.getTime() &&
+            nowMs <= closureEnd.getTime();
+
+          const minsUntil = arrival
+            ? Math.round((arrival.getTime() - nowMs) / 60000)
+            : null;
+
+          const relText = isActiveWindow
+            ? t.activeNowLabel
+            : minsUntil != null && minsUntil > 0
+            ? t.inMinutesShort(minsUntil)
             : null;
 
           const time = arrival ? formatShortTime(arrival) : "N/A";
-
           const closure =
             closureStart && closureEnd
-              ? `${formatShortTime(closureStart)} → ${formatShortTime(closureEnd)}`
+              ? `${formatShortTime(closureStart)}–${formatShortTime(closureEnd)}`
               : t.unavailable;
+
+          const isLast = index === trains.length - 1;
+          const statusUpper = item.status?.toUpperCase() || "";
+          const showRunningBadge =
+            statusUpper === "RUNNING" || statusUpper === "APPROACHING";
 
           return (
             <div className="timeline-item" key={`${item.train}-${index}`}>
-              <div className="timeline-node">
+              <div className="timeline-time-col">
+                <div className="timeline-time">{time}</div>
+                {relText && (
+                  <div
+                    className={`timeline-rel ${
+                      isActiveWindow ? "active" : index === 0 ? "soon" : ""
+                    }`}
+                  >
+                    {relText}
+                  </div>
+                )}
+              </div>
+
+              <div className="timeline-rail-col" aria-hidden="true">
                 <span
-                  className={
-                    index === 0 ? "timeline-dot active" : "timeline-dot"
-                  }
-                ></span>
+                  className={`timeline-dot ${
+                    isActiveWindow ? "active" : index === 0 ? "next" : ""
+                  }`}
+                />
+                {!isLast && <span className="timeline-stem" />}
               </div>
 
               <div className="timeline-content">
-                <div className="timeline-top">
-                  <span className="train-time">{time}</span>
-
+                <div className="timeline-badges">
                   {index === 0 ? (
-                    <span className="train-badge next">{t.nextApproach}</span>
+                    <span
+                      className={`train-badge ${
+                        isActiveWindow ? "active" : "next"
+                      }`}
+                    >
+                      {t.nextApproach}
+                    </span>
                   ) : (
                     <span className="train-badge">{t.upcomingBadge}</span>
+                  )}
+                  {statusUpper && (
+                    <span
+                      className={`train-badge ${
+                        showRunningBadge ? "running" : ""
+                      }`}
+                    >
+                      {statusUpper}
+                    </span>
                   )}
                 </div>
 
@@ -148,9 +210,7 @@ function ChronoStream({ trains, closures = [] }) {
                 </div>
 
                 <div className="train-meta">
-                  {item.status?.toUpperCase() || "UNKNOWN"}
-                  {" • "}
-                  {t.estimatedClosureLabel} {closure}
+                  {t.estimatedClosureLabel}: {closure} (-6m/+3m)
                 </div>
               </div>
             </div>

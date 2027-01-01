@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
+import PhatakLiveLogo from "./PhatakLiveLogo.jsx";
 
 function detectIsIos() {
   if (typeof navigator === "undefined") return false;
@@ -86,7 +87,7 @@ function InstallAppButton() {
     <>
       <button
         type="button"
-        className="install-trigger-btn"
+        className="nav-icon-btn muted"
         onClick={() => {
           setInstallNotice("");
           setIsOpen(true);
@@ -94,41 +95,41 @@ function InstallAppButton() {
         title={t.installAria}
         aria-label={t.installAria}
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 3v12m0 0-4-4m4 4 4-4M5 17v1a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-1"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="6" y="2.5" width="12" height="19" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
+          <path d="M12 8v6.5m0 0-2.5-2.5M12 14.5l2.5-2.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <span className="install-trigger-label">{t.installBtn}</span>
+        <span className="nav-btn-label">{t.installBtn}</span>
       </button>
 
       {isOpen && (
         <div
-          className="install-modal-backdrop"
+          className="modal-backdrop"
           role="presentation"
           onClick={() => setIsOpen(false)}
         >
           <div
-            className="install-modal"
+            className="modal-card"
             role="dialog"
             aria-modal="true"
             aria-labelledby="install-modal-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="install-modal-header">
-              <div>
-                <h2 id="install-modal-title" className="install-modal-title">
-                  {t.installTitle}
-                </h2>
-                <p className="install-modal-subtitle">{t.installSubtitle}</p>
+            <div className="modal-header">
+              <div className="modal-header-main">
+                <div className="train-brand-mark" style={{ width: 36, height: 36 }}>
+                  <PhatakLiveLogo size={22} variant="auto" />
+                </div>
+                <div>
+                  <h2 id="install-modal-title" className="modal-title">
+                    {t.installTitle}
+                  </h2>
+                  <p className="modal-subtitle">{t.installSubtitle}</p>
+                </div>
               </div>
               <button
                 type="button"
-                className="install-close-btn"
+                className="modal-close-btn"
                 onClick={() => setIsOpen(false)}
                 aria-label="Close"
               >
@@ -136,56 +137,62 @@ function InstallAppButton() {
               </button>
             </div>
 
-            {deferredPrompt && (
-              <button
-                type="button"
-                className="install-primary-btn"
-                onClick={handleOneTapInstall}
-              >
-                {t.installNow}
-              </button>
-            )}
+            <div className="modal-body">
+              <div className="install-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "ios"}
+                  className={`install-tab ${activeTab === "ios" ? "active" : ""}`}
+                  onClick={() => setActiveTab("ios")}
+                >
+                  {t.iosTab}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "android"}
+                  className={`install-tab ${activeTab === "android" ? "active" : ""}`}
+                  onClick={() => setActiveTab("android")}
+                >
+                  {t.androidTab}
+                </button>
+              </div>
 
-            {installNotice && (
-              <p className="install-notice">{installNotice}</p>
-            )}
+              <ol className="install-steps-list">
+                {steps.map((step, index) => (
+                  <li className="install-step-item" key={index}>
+                    <span className="install-step-num">{index + 1}</span>
+                    <span>
+                      {step.before}
+                      <strong>{step.bold}</strong>
+                      {step.code && (
+                        <>
+                          {" "}
+                          (<code>{step.code}</code>)
+                        </>
+                      )}
+                      {step.after}
+                    </span>
+                  </li>
+                ))}
+              </ol>
 
-            <div className="install-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "ios"}
-                className={`install-tab ${activeTab === "ios" ? "active" : ""}`}
-                onClick={() => setActiveTab("ios")}
-              >
-                {t.iosTab}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "android"}
-                className={`install-tab ${activeTab === "android" ? "active" : ""}`}
-                onClick={() => setActiveTab("android")}
-              >
-                {t.androidTab}
-              </button>
+              {deferredPrompt && (
+                <button
+                  type="button"
+                  className="primary-cta-btn"
+                  style={{ width: "100%" }}
+                  onClick={handleOneTapInstall}
+                >
+                  {t.installNow}
+                </button>
+              )}
+
+              {installNotice && (
+                <p className="install-notice">{installNotice}</p>
+              )}
             </div>
-
-            <ol className="install-steps">
-              {steps.map((step, index) => (
-                <li key={index}>
-                  {step.before}
-                  <strong>{step.bold}</strong>
-                  {step.code && (
-                    <>
-                      {" "}
-                      (<code>{step.code}</code>)
-                    </>
-                  )}
-                  {step.after}
-                </li>
-              ))}
-            </ol>
           </div>
         </div>
       )}

@@ -41,6 +41,7 @@ function CrossingPicker({
   onExternalClose,
   initialError = "",
   hideTrigger = false,
+  statusTone = "clear",
 }) {
   const { t } = useLanguage();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -76,7 +77,6 @@ function CrossingPicker({
     return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen]);
 
-  // Fetch dynamic state summary counts whenever modal opens.
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -90,7 +90,6 @@ function CrossingPicker({
     };
   }, [isOpen]);
 
-  // Server-side search / state filter / nearby list (scales smoothly to 50,000+ crossings!).
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -132,9 +131,10 @@ function CrossingPicker({
     };
   }, [isOpen, query, selectedState, userCoords, t.geoError]);
 
-  const totalCrossingsCount = useMemo(() => {
-    return locations.reduce((sum, s) => sum + (s.count || 0), 0);
-  }, [locations]);
+  const totalCrossingsCount = useMemo(
+    () => locations.reduce((sum, s) => sum + (s.count || 0), 0),
+    [locations]
+  );
 
   const distanceMap = useMemo(() => {
     if (!userCoords) return apiDistanceMap;
@@ -217,29 +217,52 @@ function CrossingPicker({
     );
   }
 
+  const locationDisplayName =
+    activeCrossing?.city ||
+    activeCrossing?.area ||
+    activeCrossing?.name ||
+    t.selectCrossing;
+
   return (
     <>
       {!hideTrigger && (
-        <div className="crossing-picker-bar">
+        <div className="container-max location-bar-wrap" data-tour="location-bar">
           <button
             type="button"
-            className="crossing-picker-trigger"
+            className="location-bar-btn"
             onClick={() => setInternalOpen(true)}
+            aria-label={t.changeLocationAria}
           >
-            <span className="crossing-picker-trigger-label">
-              {t.changeCrossing}
+            <span className="location-bar-left">
+              <span className={`location-bar-pin ${statusTone}`} aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"
+                    fill="currentColor"
+                  />
+                  <circle cx="12" cy="10" r="2.7" fill="var(--bg-surface)" />
+                </svg>
+              </span>
+              <span className="location-bar-name">{locationDisplayName}</span>
+              {activeDistanceKm != null && (
+                <span className="location-bar-dist">• {activeDistanceKm} km</span>
+              )}
+              <span className="location-bar-hint">
+                • {t.locationBarHint}
+              </span>
             </span>
-            <strong className="crossing-picker-trigger-value">
-              {activeCrossing?.name || t.selectCrossing}
-              {activeCrossing?.stationCode
-                ? ` • ${activeCrossing.stationCode}`
-                : activeCrossing?.dataSource?.stationCode
-                ? ` • ${activeCrossing.dataSource.stationCode}`
-                : ""}
-              {activeDistanceKm != null ? ` • ${activeDistanceKm} km` : ""}
-            </strong>
-            <span className="crossing-picker-chevron" aria-hidden="true">
-              ▾
+
+            <span className="location-bar-right">
+              <span>{t.changeBtn}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="m6 9 6 6 6-6"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </span>
           </button>
         </div>
@@ -247,31 +270,34 @@ function CrossingPicker({
 
       {isOpen && (
         <div
-          className="install-modal-backdrop"
+          className="modal-backdrop"
           role="presentation"
           onClick={closeModal}
         >
           <div
-            className="install-modal picker-modal"
+            className="modal-card"
             role="dialog"
             aria-modal="true"
             aria-labelledby="picker-modal-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="install-modal-header">
+            <div className="modal-header">
               <div>
-                <h2 id="picker-modal-title" className="install-modal-title">
+                <h2 id="picker-modal-title" className="modal-title">
                   {t.pickerTitle}
                 </h2>
-                <p className="install-modal-subtitle">
+                <p className="modal-subtitle">
                   {totalCrossingsCount > 0
-                    ? t.pickerSubtitle(totalCrossingsCount)
+                    ? t.pickerSubtitle(
+                        totalCrossingsCount.toLocaleString("en-IN"),
+                        locations.length
+                      )
                     : t.pickerSearchPlaceholder}
                 </p>
               </div>
               <button
                 type="button"
-                className="install-close-btn"
+                className="modal-close-btn"
                 onClick={closeModal}
                 aria-label="Close"
               >
@@ -279,129 +305,156 @@ function CrossingPicker({
               </button>
             </div>
 
-            <div className="picker-controls">
-              <input
-                type="search"
-                className="picker-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t.pickerSearchPlaceholder}
-                autoFocus
-              />
+            <div className="modal-body">
               <button
                 type="button"
-                className="picker-nearest-btn"
+                className="picker-gps-btn"
                 onClick={handleFindNearest}
                 disabled={nearbyLoading}
               >
-                {nearbyLoading ? t.findingNearest : t.nearestToMe}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+                    <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.9" />
+                    <path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  </svg>
+                  <span>{nearbyLoading ? t.findingNearest : t.useCurrentLocation}</span>
+                </span>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>GPS</span>
               </button>
-            </div>
 
-            {nearbyError && (
-              <div className="picker-error" role="alert">
-                {nearbyError}
+              <div className="picker-search-wrap">
+                <span className="picker-search-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                    <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
+                    <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </span>
+                <input
+                  type="search"
+                  className="picker-search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t.pickerSearchPlaceholder}
+                  autoFocus
+                />
               </div>
-            )}
 
-            {locations.length > 1 && (
-              <div className="picker-chips">
-                <button
-                  type="button"
-                  className={`picker-chip ${selectedState === "ALL" ? "active" : ""}`}
-                  onClick={() => setSelectedState("ALL")}
-                >
-                  {t.allDistricts}
-                </button>
-                {locations.map((loc) => (
+              {nearbyError && (
+                <div className="picker-error" role="alert">
+                  {nearbyError}
+                </div>
+              )}
+
+              {locations.length > 1 && (
+                <div className="picker-chips">
                   <button
-                    key={loc.state}
                     type="button"
-                    className={`picker-chip ${
-                      selectedState === loc.state ? "active" : ""
-                    }`}
-                    onClick={() => {
-                      setSelectedState(loc.state);
-                      setQuery("");
-                    }}
+                    className={`picker-chip ${selectedState === "ALL" ? "active" : ""}`}
+                    onClick={() => setSelectedState("ALL")}
                   >
-                    {loc.state} ({loc.count})
+                    {t.allDistricts}
+                    {totalCrossingsCount > 0
+                      ? ` (${totalCrossingsCount.toLocaleString("en-IN")})`
+                      : ""}
                   </button>
-                ))}
-              </div>
-            )}
-
-            <div className="picker-chips" aria-label={t.popularCities}>
-              {QUICK_CITIES.map((cityName) => (
-                <button
-                  key={cityName}
-                  type="button"
-                  className={`picker-chip ${
-                    query.trim().toLowerCase() === cityName.toLowerCase()
-                      ? "active"
-                      : ""
-                  }`}
-                  onClick={() => {
-                    setSelectedState("ALL");
-                    setQuery(
-                      query.trim().toLowerCase() === cityName.toLowerCase()
-                        ? ""
-                        : cityName
-                    );
-                  }}
-                >
-                  {cityName}
-                </button>
-              ))}
-            </div>
-
-            <div className="picker-list">
-              {listLoading ? (
-                <div className="picker-empty">{t.connecting}</div>
-              ) : sortedResults.length === 0 ? (
-                <div className="picker-empty">{t.pickerEmpty}</div>
-              ) : (
-                sortedResults.map((item) => {
-                  const isSelected = item._id === selectedCrossingId;
-                  const dist = distanceMap[item._id];
-                  const subtitle = [
-                    item.area,
-                    item.city,
-                    item.district,
-                    item.state,
-                    item.dataSource?.stationCode,
-                  ]
-                    .filter(Boolean)
-                    .join(" • ");
-
-                  return (
+                  {locations.map((loc) => (
                     <button
-                      key={item._id}
+                      key={loc.state}
                       type="button"
-                      className={`picker-item ${isSelected ? "selected" : ""}`}
+                      className={`picker-chip ${
+                        selectedState === loc.state ? "active" : ""
+                      }`}
                       onClick={() => {
-                        onSelect(item);
-                        closeModal();
+                        setSelectedState(loc.state);
+                        setQuery("");
                       }}
                     >
-                      <div className="picker-item-main">
-                        <span className="picker-item-name">
-                          {item.name}
-                          {item.gateNumber
-                            ? ` (${t.gateWord} ${item.gateNumber})`
-                            : ""}
-                        </span>
-                        {subtitle && (
-                          <span className="picker-item-meta">{subtitle}</span>
-                        )}
-                      </div>
-                      {dist != null && (
-                        <span className="picker-item-dist">{dist} km</span>
-                      )}
+                      {loc.state} ({loc.count.toLocaleString("en-IN")})
                     </button>
-                  );
-                })
+                  ))}
+                </div>
               )}
+
+              <div>
+                <div className="picker-section-label" style={{ marginBottom: 6 }}>
+                  {t.popularCities}
+                </div>
+                <div className="picker-chips wrap" aria-label={t.popularCities}>
+                  {QUICK_CITIES.map((cityName) => (
+                    <button
+                      key={cityName}
+                      type="button"
+                      className={`picker-chip muted ${
+                        query.trim().toLowerCase() === cityName.toLowerCase()
+                          ? "active"
+                          : ""
+                      }`}
+                      onClick={() => {
+                        setSelectedState("ALL");
+                        setQuery(
+                          query.trim().toLowerCase() === cityName.toLowerCase()
+                            ? ""
+                            : cityName
+                        );
+                      }}
+                    >
+                      {cityName}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="picker-list">
+                {listLoading ? (
+                  <div className="picker-empty">{t.connecting}</div>
+                ) : sortedResults.length === 0 ? (
+                  <div className="picker-empty">{t.pickerEmpty}</div>
+                ) : (
+                  sortedResults.map((item) => {
+                    const isSelected = item._id === selectedCrossingId;
+                    const dist = distanceMap[item._id];
+                    const subtitle = [
+                      item.gateNumber ? `${t.gateWord} ${item.gateNumber}` : null,
+                      item.area,
+                      item.city,
+                      item.district,
+                      item.state,
+                    ]
+                      .filter(Boolean)
+                      .join(" • ");
+
+                    return (
+                      <button
+                        key={item._id}
+                        type="button"
+                        className={`picker-item ${isSelected ? "selected" : ""}`}
+                        onClick={() => {
+                          onSelect(item);
+                          closeModal();
+                        }}
+                      >
+                        <div className="picker-item-main">
+                          <div className="picker-item-name">
+                            <span>{item.name}</span>
+                            {item.dataSource?.stationCode && (
+                              <span className="badge-station">
+                                {item.dataSource.stationCode}
+                              </span>
+                            )}
+                          </div>
+                          {subtitle && (
+                            <div className="picker-item-meta">{subtitle}</div>
+                          )}
+                        </div>
+                        {dist != null && (
+                          <span className="picker-item-dist">{dist} km</span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         </div>

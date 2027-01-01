@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 
-import {
-  getMessages,
-  sendMessage,
-} from "../services/crossingApi.js";
+import { getMessages, sendMessage } from "../services/crossingApi.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const REPORT_TAGS = [
@@ -22,18 +19,44 @@ function formatMessageTime(dateString) {
   });
 }
 
-function CommuterFlash({
-  crossingId,
-  crossingName,
-  gateNumber,
-  user,
-}) {
+function getTagTone(type) {
+  if (type === "GATE OPEN") return "open";
+  if (type === "GATE DOWN") return "down";
+  if (type === "TRAFFIC" || type === "TRAIN APPROACHING") return "warn";
+  return "";
+}
+
+function ChatBubbleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5v-8Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="m3.5 11.5 17-7.5-7.5 17-2.2-6.8-7.3-2.7Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CommuterFlash({ crossingId, crossingName, gateNumber, user }) {
   const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [message, setMessage] = useState("");
   const [selectedTag, setSelectedTag] = useState("GATE OPEN");
-  const [lastReadMessageId, setLastReadMessageId] = useState(null);
+  const [lastReadMessageTime, setLastReadMessageTime] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -45,12 +68,10 @@ function CommuterFlash({
     ? 0
     : messages.filter(
         (item) =>
-          lastReadMessageId === null ||
-          new Date(item.createdAt).getTime() >
-            Number(lastReadMessageId)
+          lastReadMessageTime === null ||
+          new Date(item.createdAt).getTime() > Number(lastReadMessageTime)
       ).length;
 
-  // Load public messages when the chat opens or crossing changes.
   useEffect(() => {
     if (!isOpen || !crossingId) return;
 
@@ -65,9 +86,8 @@ function CommuterFlash({
 
         if (!cancelled) {
           setMessages(response.messages || []);
-
           if (response.messages?.length > 0) {
-            setLastReadMessageId(
+            setLastReadMessageTime(
               Math.max(
                 ...response.messages.map((item) =>
                   new Date(item.createdAt).getTime()
@@ -96,9 +116,17 @@ function CommuterFlash({
     socket.on("disconnect", () => setChatConnection("connecting"));
     socket.on("connect_error", () => setChatConnection("offline"));
     socket.on("chat:message", (incoming) => {
-      setMessages((current) => current.some((item) => String(item.id) === String(incoming.id))
-        ? current
-        : [...current, { ...incoming, isOwn: Boolean(user && incoming.reporterId === user.uid) }]);
+      setMessages((current) =>
+        current.some((item) => String(item.id) === String(incoming.id))
+          ? current
+          : [
+              ...current,
+              {
+                ...incoming,
+                isOwn: Boolean(user && incoming.reporterId === user.uid),
+              },
+            ]
+      );
     });
 
     return () => {
@@ -106,6 +134,15 @@ function CommuterFlash({
       socket.disconnect();
     };
   }, [isOpen, crossingId, user?.uid]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event) => {
+      if (event.key === "Escape") handleClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -120,22 +157,19 @@ function CommuterFlash({
     event.preventDefault();
 
     if (!user) {
-      setError("Sign in with Google to send a message.");
+      setError(t.signInToChat);
       return;
     }
 
     const trimmedMessage = message.trim();
-
     if (!trimmedMessage) {
-      setError("Write a short observation before sending.");
+      setError(t.emptyChatError);
       return;
     }
-
     if (trimmedMessage.length > 140) {
-      setError("Your observation must be 140 characters or fewer.");
+      setError(t.maxChatError);
       return;
     }
-
     if (sending) return;
 
     setSending(true);
@@ -147,10 +181,15 @@ function CommuterFlash({
         text: trimmedMessage,
       });
 
-      setMessages((current) => current.some((item) => String(item.id) === String(response.message.id))
-        ? current.map((item) => String(item.id) === String(response.message.id) ? response.message : item)
-        : [...current, response.message]);
-
+      setMessages((current) =>
+        current.some((item) => String(item.id) === String(response.message.id))
+          ? current.map((item) =>
+              String(item.id) === String(response.message.id)
+                ? response.message
+                : item
+            )
+          : [...current, response.message]
+      );
       setMessage("");
     } catch (err) {
       setError(err.message);
@@ -161,13 +200,10 @@ function CommuterFlash({
 
   function handleClose() {
     setIsOpen(false);
-
     if (messages.length > 0) {
-      setLastReadMessageId(
+      setLastReadMessageTime(
         Math.max(
-          ...messages.map((item) =>
-            new Date(item.createdAt).getTime()
-          )
+          ...messages.map((item) => new Date(item.createdAt).getTime())
         )
       );
     }
@@ -180,10 +216,12 @@ function CommuterFlash({
         className="flash-fab"
         data-tour="flash-fab"
         onClick={() => setIsOpen(true)}
-        aria-label={`Open commuter flash. ${unreadCount} unread messages`}
+        aria-label={`${t.flashTitle}${unreadCount > 0 ? ` (${unreadCount})` : ""}`}
       >
-        <span className="flash-fab-icon">💬</span>
-
+        <span className="flash-fab-icon">
+          <ChatBubbleIcon />
+        </span>
+        <span>{t.flashFabLabel}</span>
         {unreadCount > 0 && (
           <span className="flash-badge">
             {unreadCount > 9 ? "9+" : unreadCount}
@@ -197,25 +235,21 @@ function CommuterFlash({
             className="flash-chat"
             role="dialog"
             aria-modal="true"
-            aria-label="Commuter Flash"
+            aria-label={t.flashTitle}
             onClick={(event) => event.stopPropagation()}
           >
+            <div className="flash-sheet-handle" aria-hidden="true" />
+
             <header className="flash-chat-header">
-              <button
-                type="button"
-                className="flash-back"
-                onClick={handleClose}
-                aria-label="Close commuter flash"
-              >
-                ←
-              </button>
-
-              <div className="flash-chat-heading">
-                <div className="flash-chat-title">
-                  {t.flashTitle}
-
-                  <span className="flash-live-status">
-                    <span></span>
+              <div style={{ minWidth: 0 }}>
+                <div className="flash-chat-title-row">
+                  <h2 className="flash-chat-title">{t.flashTitle}</h2>
+                  <span
+                    className={`flash-live-pill ${
+                      chatConnection === "live" ? "" : "offline"
+                    }`}
+                  >
+                    <span />
                     {chatConnection === "live"
                       ? t.flashLive
                       : chatConnection === "offline"
@@ -223,15 +257,24 @@ function CommuterFlash({
                       : t.flashConnecting}
                   </span>
                 </div>
-
                 <div className="flash-chat-location">
-                  {crossingName?.toUpperCase()} • {t.gateWord} {gateNumber}
+                  {crossingName}
+                  {gateNumber ? ` • ${t.gateWord} ${gateNumber}` : ""}
                 </div>
               </div>
+
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={handleClose}
+                aria-label="Close"
+              >
+                ×
+              </button>
             </header>
 
             <div className="flash-chat-messages">
-              <div className="flash-day-label">{t.recentObservations}</div>
+              <div className="flash-day-label">{t.flashFooter}</div>
 
               {loading && (
                 <div className="flash-day-label">{t.loadingMessages}</div>
@@ -243,31 +286,25 @@ function CommuterFlash({
 
               {messages.map((item) => (
                 <article
-                  className={`flash-bubble-row ${
-                    item.isOwn ? "sent" : "received"
-                  }`}
+                  className={`flash-msg-card ${item.isOwn ? "own" : ""}`}
                   key={item.id}
                 >
-                  <div className="flash-message-wrapper">
-                    <div className="flash-anonymous">
-                      {item.isOwn ? t.youAnonymous : t.anonymousCommuter}
-                    </div>
-
-                    <div
-                      className={`flash-bubble ${
-                        item.isOwn ? "sent" : "received"
-                      }`}
-                    >
-                      <span className="flash-type">
+                  <div className="flash-msg-top">
+                    <div className="flash-msg-meta">
+                      <span
+                        className={`flash-tag-badge ${getTagTone(item.type)}`}
+                      >
                         {t.tags[item.type] || item.type}
                       </span>
-                      <span className="flash-text">{item.text}</span>
+                      <span className="flash-author">
+                        {item.isOwn ? t.youAnonymous : t.anonymousCommuter}
+                      </span>
                     </div>
-
-                    <div className="flash-time">
+                    <span className="flash-time">
                       {formatMessageTime(item.createdAt)}
-                    </div>
+                    </span>
                   </div>
+                  <p className="flash-text">{item.text}</p>
                 </article>
               ))}
 
@@ -276,73 +313,66 @@ function CommuterFlash({
 
             {user ? (
               <form className="flash-composer" onSubmit={handleSubmit}>
-                <div className="flash-composer-content">
-                  <label className="flash-tag-label" htmlFor="flash-report-tag">
-                    {t.observationType}
-                  </label>
+                <div
+                  className="flash-tag-chips"
+                  role="group"
+                  aria-label={t.observationType}
+                >
+                  {REPORT_TAGS.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className={`flash-tag-chip ${
+                        selectedTag === tag ? "active" : ""
+                      }`}
+                      onClick={() => setSelectedTag(tag)}
+                    >
+                      {t.tags[tag] || tag}
+                    </button>
+                  ))}
+                </div>
 
-                  <select
-                    id="flash-report-tag"
-                    className="flash-tag-select"
-                    value={selectedTag}
-                    onChange={(event) => setSelectedTag(event.target.value)}
-                  >
-                    {REPORT_TAGS.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {t.tags[tag] || tag}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="text"
-                    value={message}
-                    onChange={(event) => {
-                      setMessage(event.target.value);
-                      setError("");
-                    }}
-                    placeholder={t.reportPlaceholder}
-                    maxLength={140}
-                    aria-label={t.observationType}
-                  />
-
-                  <div className="flash-input-meta">
-                    <span>
-                      {message.length}/140 {t.charactersSuffix}
+                <div className="flash-input-row">
+                  <div className="flash-input-wrap">
+                    <input
+                      type="text"
+                      value={message}
+                      onChange={(event) => {
+                        setMessage(event.target.value);
+                        setError("");
+                      }}
+                      placeholder={t.reportPlaceholder}
+                      maxLength={140}
+                      aria-label={t.observationType}
+                    />
+                    <span className="flash-char-count">
+                      {message.length}/140
                     </span>
                   </div>
 
-                  {error && (
-                    <div className="flash-error" role="alert">
-                      {error}
-                    </div>
-                  )}
+                  <button
+                    type="submit"
+                    className="flash-send-btn"
+                    aria-label="Send observation"
+                    disabled={sending || loading}
+                  >
+                    <SendIcon />
+                  </button>
                 </div>
 
-                <button
-                  type="submit"
-                  className="flash-send"
-                  aria-label="Send observation"
-                  disabled={sending || loading}
-                >
-                  {sending ? "…" : "↑"}
-                </button>
+                {error && (
+                  <div className="flash-error" role="alert">
+                    {error}
+                  </div>
+                )}
               </form>
             ) : (
               <div className="flash-composer">
-                <div className="flash-composer-content">
-                  <div className="flash-day-label">{t.signInToChat}</div>
+                <div className="flash-day-label" style={{ width: "100%" }}>
+                  {t.signInToChat}
                 </div>
               </div>
             )}
-
-            {user && error && (
-              <div className="flash-error" role="alert">
-                {error}
-              </div>
-            )}
-
-            <div className="flash-chat-footer">{t.flashFooter}</div>
           </section>
         </div>
       )}

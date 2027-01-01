@@ -1,14 +1,14 @@
 {
-  "name": "CrossSense — Lalru Gate 110",
-  "short_name": "CrossSense",
-  "description": "Live railway crossing closure estimates and commuter updates for Lalru Gate 110 SPL (LLU).",
+  "name": "PhatakLive — Railway Crossing Status",
+  "short_name": "PhatakLive",
+  "description": "Live railway crossing closure estimates and commuter updates across India.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0c0e14",
-  "theme_color": "#0c0e14",
+  "background_color": "#F6F7F9",
+  "theme_color": "#F6F7F9",
   "categories": ["navigation", "travel", "utilities"],
   "icons": [
     {

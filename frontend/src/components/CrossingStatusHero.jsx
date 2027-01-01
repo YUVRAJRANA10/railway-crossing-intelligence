@@ -10,16 +10,11 @@ import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const SOCKET_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-function VoteIcon({ direction }) {
-  const path = direction === "down"
-    ? "M7 10v10m0-10 4-7a2 2 0 0 1 2 2l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 1H9a2 2 0 0 1-2-2m0-8H4v10h3"
-    : "M7 14V4m0 10-4 7a2 2 0 0 0 2 2l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-1H9a2 2 0 0 0-2 2m0 8H4V4h3";
-
-  return (
-    <svg className="vote-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d={path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+function formatShortTime(dateValue) {
+  return new Date(dateValue).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function formatDataAge(lastUpdatedAt, now, t) {
@@ -32,6 +27,75 @@ function formatDataAge(lastUpdatedAt, now, t) {
   return t.updatedMinsAgo(diffMinutes);
 }
 
+function TrainChipIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="5" y="3" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="2" />
+      <path d="M5 11h14M8 21l2-4m6 4-2-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="9" cy="14" r="1" fill="currentColor" />
+      <circle cx="15" cy="14" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function GateDownIcon({ selected }) {
+  if (selected) {
+    return (
+      <svg className="vote-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5" fill="currentColor" />
+        <path d="m8.2 12.2 2.5 2.5 5.1-5.2" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="vote-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
+      <path d="m5.8 5.8 12.4 12.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function GateOpenIcon({ selected }) {
+  if (selected) {
+    return (
+      <svg className="vote-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5" fill="currentColor" />
+        <path d="m8.2 12.2 2.5 2.5 5.1-5.2" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="vote-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="2" />
+      <path d="M8 11V7a4 4 0 0 1 7.6-1.7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function WarningIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 3.5 2.8 20h18.4L12 3.5Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M12 9.5v4.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function CrossingStatusHero({
   trains,
   crossingId,
@@ -42,19 +106,16 @@ function CrossingStatusHero({
   dataWarning,
   freshness,
   onCycleChanged,
+  onStatusToneChange,
 }) {
   const { t } = useLanguage();
   const [now, setNow] = useState(new Date());
   const [myReport, setMyReport] = useState(null);
   const [discrepancy, setDiscrepancy] = useState(null);
-
-  const [reports, setReports] = useState({
-    down: 0,
-    open: 0,
-  });
-
+  const [reports, setReports] = useState({ down: 0, open: 0 });
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState(null);
+
   const activeCycleRef = useRef(predictionCycleId);
   const onCycleChangedRef = useRef(onCycleChanged);
 
@@ -71,7 +132,7 @@ function CrossingStatusHero({
     return () => clearInterval(timer);
   }, []);
 
-  // Load initial report counts + subscribe to live Socket.IO updates (no 30s polling).
+  // Load initial report counts + subscribe to live Socket.IO updates (no polling).
   useEffect(() => {
     if (!crossingId) return;
 
@@ -81,9 +142,7 @@ function CrossingStatusHero({
     async function loadReports() {
       try {
         setReportError(null);
-
         const response = await getGateReports(crossingId);
-
         if (cancelled) return;
 
         setReports(response.reports || { down: 0, open: 0 });
@@ -109,7 +168,6 @@ function CrossingStatusHero({
 
     socket.on("connect", () => {
       socket.emit("crossing:join", crossingId, () => {});
-      // On reconnect (not initial connect), resync counts to catch any missed events.
       if (hasConnectedOnce && !cancelled) {
         loadReports();
       }
@@ -165,16 +223,16 @@ function CrossingStatusHero({
         type: "clear",
         label: t.noActiveClosure,
         value: t.openValue,
+        sideLabel: null,
+        sideValue: null,
         description: t.descNoClosure2h,
       };
     }
 
     const activeTrains = trains.filter((train) => {
       if (!train.closure) return false;
-
       const start = new Date(train.closure.start);
       const end = new Date(train.closure.end);
-
       return now >= start && now <= end;
     });
 
@@ -182,26 +240,17 @@ function CrossingStatusHero({
       const latestEnd = new Date(
         Math.max(...activeTrains.map((tItem) => new Date(tItem.closure.end).getTime()))
       );
-
-      const remainingSeconds = Math.max(
-        0,
-        Math.floor((latestEnd - now) / 1000)
-      );
-
-      const minutes = String(
-        Math.floor(remainingSeconds / 60)
-      ).padStart(2, "0");
-
-      const seconds = String(
-        remainingSeconds % 60
-      ).padStart(2, "0");
-
+      const remainingSeconds = Math.max(0, Math.floor((latestEnd - now) / 1000));
+      const minutes = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
+      const seconds = String(remainingSeconds % 60).padStart(2, "0");
       const trainLabels = activeTrains.map((tItem) => tItem.train).join(", ");
 
       return {
         type: "closed",
         label: t.estimatedClosed,
         value: `${minutes}:${seconds}`,
+        sideLabel: t.estReopenLabel,
+        sideValue: formatShortTime(latestEnd),
         description:
           activeTrains.length > 1
             ? t.descMultiClosure(activeTrains.length, trainLabels)
@@ -215,27 +264,45 @@ function CrossingStatusHero({
       nextTrain?.crossing?.crossing?.estimatedArrival ||
       nextTrain?.crossing?.crossing?.scheduledArrival;
 
+    const windowLabel =
+      nextTrain?.closure?.start && nextTrain?.closure?.end
+        ? `${formatShortTime(nextTrain.closure.start)}–${formatShortTime(nextTrain.closure.end)}`
+        : null;
+
     if (nextArrival) {
       const arrival = new Date(nextArrival);
-
-      const minutesUntil = Math.floor(
-        (arrival - now) / 60000
-      );
+      const minutesUntil = Math.floor((arrival - now) / 60000);
 
       if (minutesUntil <= 12 && minutesUntil >= 0) {
         return {
           type: "closing",
           label: t.closingSoon,
-          value: `${minutesUntil} ${t.minUnit}`,
+          value: `${String(minutesUntil).padStart(2, "0")} ${t.minUnit}`,
+          sideLabel: t.estClosureWindowLabel,
+          sideValue: windowLabel,
           description: t.descApproaching(nextTrain.train),
         };
       }
+
+      return {
+        type: "clear",
+        label: t.clearLabel,
+        value: t.openValue,
+        sideLabel: windowLabel ? t.estClosureWindowLabel : null,
+        sideValue: windowLabel,
+        description: t.descClearWithNext(
+          nextTrain.train,
+          formatShortTime(arrival)
+        ),
+      };
     }
 
     return {
       type: "clear",
       label: t.clearLabel,
       value: t.openValue,
+      sideLabel: windowLabel ? t.estClosureWindowLabel : null,
+      sideValue: windowLabel,
       description: t.descClearNow,
     };
   };
@@ -254,6 +321,8 @@ function CrossingStatusHero({
             : predictedState === "OPEN"
             ? t.openValue
             : t.unknownValue,
+        sideLabel: null,
+        sideValue: null,
         description: dataWarning || t.descIncompleteFallback,
       }
     : predictedState === "CLOSED" && calculatedStatus.type !== "closed"
@@ -264,6 +333,11 @@ function CrossingStatusHero({
         value: t.closedValue,
       }
     : calculatedStatus;
+
+  useEffect(() => {
+    onStatusToneChange?.(status.type);
+  }, [status.type, onStatusToneChange]);
+
   const nextTrain = trains?.[0];
 
   const discrepancyText = discrepancy
@@ -274,12 +348,21 @@ function CrossingStatusHero({
       : discrepancy.message
     : null;
 
+  const ageLabel = formatDataAge(freshness?.lastUpdatedAt, now, t);
+  const freshnessText =
+    freshness?.isStale && ageLabel
+      ? t.staleFootnote(ageLabel)
+      : ageLabel && freshness?.budgetMode
+      ? t.budgetFootnote(ageLabel)
+      : ageLabel
+      ? t.freshFootnote(ageLabel)
+      : t.defaultFootnote;
+
   async function handleReport(type) {
     if (!user) {
       setReportError(t.signInToSubmitReport);
       return;
     }
-
     if (reportLoading) return;
 
     setReportLoading(true);
@@ -311,136 +394,111 @@ function CrossingStatusHero({
   return (
     <section className={`status-hero ${status.type}`} data-tour="status-hero">
       <div className="status-top-row">
-        <span>{t.crossingStatus}</span>
-
-        <span className="status-label">
-          <span className="status-indicator"></span>
-          {status.label}
+        <span className="status-pill">
+          <span className="status-pill-dot" />
+          <span>{status.label}</span>
         </span>
+
+        {nextTrain && (
+          <span className="next-train-chip">
+            <TrainChipIcon />
+            <span>
+              {t.trainPrefix} {nextTrain.train}
+            </span>
+          </span>
+        )}
       </div>
 
-      <div className="status-dial">
-        <div className="dial-ring dial-ring-outer"></div>
-        <div className="dial-ring dial-ring-middle"></div>
-        <div className="dial-ring dial-ring-inner"></div>
+      <div className="hero-main-row">
+        <div className="hero-value">{status.value}</div>
 
-        <div className="dial-content">
-          <span className="dial-caption">
-            {status.type === "closed"
-              ? t.estRemaining
-              : status.type === "closing"
-              ? t.nextTrainCaption
-              : t.currentStatusCaption}
-          </span>
-
-          <div className="dial-value">{status.value}</div>
-
-          {nextTrain && (
-            <div className="next-train-pill">
-              🚆 {t.trainPrefix} {nextTrain.train}
-            </div>
-          )}
-        </div>
+        {status.sideLabel && status.sideValue && (
+          <div className="hero-window-box">
+            <div className="hero-window-label">{status.sideLabel}</div>
+            <div className="hero-window-value">{status.sideValue}</div>
+          </div>
+        )}
       </div>
 
       <p className="status-description">{status.description}</p>
 
+      <div className={`status-freshness ${freshness?.isStale ? "stale" : ""}`}>
+        <ClockIcon />
+        <span>{freshnessText}</span>
+      </div>
+
       {!dataComplete && (
         <div className="report-discrepancy" role="status">
-          {dataWarning || t.bannerIncompleteDefault}
+          <span className="report-discrepancy-icon">
+            <WarningIcon />
+          </span>
+          <span>{dataWarning || t.bannerIncompleteDefault}</span>
         </div>
       )}
 
       <div className="verification-row" data-tour="vote-buttons">
         <button
           type="button"
-          className={`verify-button positive ${
-            myReport === "down" ? "selected" : ""
-          }`}
+          className={`verify-button down ${myReport === "down" ? "selected" : ""}`}
           onClick={() => handleReport("down")}
           disabled={reportLoading}
           aria-pressed={myReport === "down"}
         >
-          <VoteIcon direction="down" />
+          <GateDownIcon selected={myReport === "down"} />
           <span>{myReport === "down" ? t.reportedGateDown : t.gateDown}</span>
-          {myReport === "down" && (
-            <span className="vote-check" aria-label="Selected">
-              ✓
-            </span>
-          )}
         </button>
 
         <button
           type="button"
-          className={`verify-button negative ${
-            myReport === "open" ? "selected" : ""
-          }`}
+          className={`verify-button open ${myReport === "open" ? "selected" : ""}`}
           onClick={() => handleReport("open")}
           disabled={reportLoading}
           aria-pressed={myReport === "open"}
         >
-          <VoteIcon direction="up" />
+          <GateOpenIcon selected={myReport === "open"} />
           <span>{myReport === "open" ? t.reportedGateOpen : t.gateOpen}</span>
-          {myReport === "open" && (
-            <span className="vote-check" aria-label="Selected">
-              ✓
-            </span>
-          )}
         </button>
       </div>
 
-      <div className="crowd-summary">
-        <div className="crowd-title">{t.commuterReportsTitle}</div>
-        <div className="crowd-help">{t.commuterReportsHelp}</div>
-
-        <div className="crowd-counts">
-          <span>
-            <VoteIcon direction="down" /> {reports.down} {t.gateDown}
+      {discrepancyText && (
+        <div className="report-discrepancy" role="alert">
+          <span className="report-discrepancy-icon">
+            <WarningIcon />
           </span>
           <span>
-            <VoteIcon direction="up" /> {reports.open} {t.gateOpen}
+            {discrepancyText} {t.discrepancySuffix}
           </span>
         </div>
+      )}
 
-        {discrepancyText && (
-          <div className="report-discrepancy" role="alert">
-            {discrepancyText} {t.discrepancySuffix}
-          </div>
-        )}
-
-        {myReport && user && (
-          <div className="my-report-note">{t.reportSavedNote}</div>
-        )}
-
-        {!user && <div className="my-report-note">{t.signInToReport}</div>}
-
-        {reportLoading && (
-          <div className="my-report-note">{t.savingReport}</div>
-        )}
-
-        {reportError && (
-          <div className="my-report-note" role="alert">
-            {reportError}
-          </div>
-        )}
+      <div className="crowd-strip">
+        <span className="crowd-strip-label">{t.commuterReportsHelp}</span>
+        <div className="crowd-strip-counts">
+          <span className="count-down">
+            {reports.down} {t.shortDown}
+          </span>
+          <span className="count-sep">•</span>
+          <span className="count-open">
+            {reports.open} {t.shortOpen}
+          </span>
+        </div>
       </div>
 
-      <div className="status-footnote">
-        <span className={freshness?.isStale ? "dot-stale" : ""}>●</span>
-        {(() => {
-          const ageLabel = formatDataAge(freshness?.lastUpdatedAt, now, t);
-          if (freshness?.isStale && ageLabel) {
-            return t.staleFootnote(ageLabel);
-          }
-          if (ageLabel && freshness?.budgetMode) {
-            return t.budgetFootnote(ageLabel);
-          }
-          if (ageLabel) {
-            return t.freshFootnote(ageLabel);
-          }
-          return t.defaultFootnote;
-        })()}
-      </div>
+      {myReport && user && (
+        <div className="my-report-note">{t.reportSavedNote}</div>
+      )}
+
+      {!user && <div className="my-report-note">{t.signInToReport}</div>}
+
+      {reportLoading && (
+        <div className="my-report-note">{t.savingReport}</div>
+      )}
+
+      {reportError && (
+        <div className="my-report-note error" role="alert">
+          {reportError}
+        </div>
+      )}
     </section>
   );
 }
