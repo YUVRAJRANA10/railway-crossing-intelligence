@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 export const TOUR_STORAGE_KEY = "crosssense_tour_v1_done";
@@ -31,6 +31,8 @@ function SpotlightTour({ open, onClose }) {
   const { lang, setLang, t } = useLanguage();
   const [stepIndex, setStepIndex] = useState(0);
   const [highlightRect, setHighlightRect] = useState(null);
+  const [cardHeight, setCardHeight] = useState(210);
+  const cardRef = useRef(null);
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== "undefined" ? window.innerWidth : 390,
     height: typeof window !== "undefined" ? window.innerHeight : 844,
@@ -62,11 +64,15 @@ function SpotlightTour({ open, onClose }) {
 
     const r = found.el.getBoundingClientRect();
     const pad = 8;
+    const rawTop = r.top - pad;
+    const rawLeft = r.left - pad;
+    const rawRight = r.right + pad;
+    const rawBottom = r.bottom + pad;
     setHighlightRect({
-      top: Math.max(4, r.top - pad),
-      left: Math.max(4, r.left - pad),
-      width: Math.min(window.innerWidth - 8, r.width + pad * 2),
-      height: r.height + pad * 2,
+      top: Math.max(4, rawTop),
+      left: Math.max(4, rawLeft),
+      width: Math.max(0, Math.min(window.innerWidth - 8, rawRight - Math.max(4, rawLeft))),
+      height: Math.max(0, Math.min(window.innerHeight - 8, rawBottom - Math.max(4, rawTop))),
     });
     setViewport({ width: window.innerWidth, height: window.innerHeight });
   }, [open, currentStep]);
@@ -106,6 +112,15 @@ function SpotlightTour({ open, onClose }) {
     };
   }, [open, updateRect, onClose]);
 
+  // Measure actual rendered card height so positioning never clips the top or bottom edge.
+  useLayoutEffect(() => {
+    if (!open || !cardRef.current) return;
+    const measured = cardRef.current.getBoundingClientRect().height;
+    if (measured > 0 && Math.abs(measured - cardHeight) > 2) {
+      setCardHeight(measured);
+    }
+  }, [open, stepIndex, lang, highlightRect, cardHeight]);
+
   if (!open || !currentStep) return null;
 
   const isFirst = stepIndex === 0;
@@ -116,34 +131,56 @@ function SpotlightTour({ open, onClose }) {
     onClose();
   }
 
-  // Compute safe floating tooltip position above or below the spotlight.
-  const cardWidth = Math.min(340, viewport.width - 24);
-  let cardStyle = {
-    width: `${cardWidth}px`,
-    left: `${Math.round((viewport.width - cardWidth) / 2)}px`,
-    bottom: "20px",
-  };
+  // Compute safe floating tooltip position fully clamped inside the visible viewport.
+  const margin = 12;
+  const gap = 14;
+  const cardWidth = Math.min(340, viewport.width - margin * 2);
+  let top = Math.max(margin, viewport.height - cardHeight - margin);
+  let left = Math.round((viewport.width - cardWidth) / 2);
 
   if (highlightRect) {
-    const spaceBelow = viewport.height - (highlightRect.top + highlightRect.height);
-    const spaceAbove = highlightRect.top;
-    const idealLeft = highlightRect.left + highlightRect.width / 2 - cardWidth / 2;
-    const clampedLeft = Math.max(12, Math.min(viewport.width - cardWidth - 12, idealLeft));
+    const targetBottom = highlightRect.top + highlightRect.height;
+    const targetRight = highlightRect.left + highlightRect.width;
+    const spaceBelow = viewport.height - targetBottom - margin;
+    const spaceAbove = highlightRect.top - margin;
+    const spaceLeft = highlightRect.left - margin;
+    const spaceRight = viewport.width - targetRight - margin;
 
-    if (spaceBelow >= 210 || spaceBelow >= spaceAbove) {
-      cardStyle = {
-        width: `${cardWidth}px`,
-        left: `${Math.round(clampedLeft)}px`,
-        top: `${Math.min(viewport.height - 200, Math.round(highlightRect.top + highlightRect.height + 14))}px`,
-      };
+    const idealLeft = highlightRect.left + highlightRect.width / 2 - cardWidth / 2;
+    const clampedLeft = Math.max(margin, Math.min(viewport.width - cardWidth - margin, idealLeft));
+
+    if (spaceBelow >= cardHeight + gap) {
+      // Enough room cleanly below the highlighted element.
+      top = targetBottom + gap;
+      left = clampedLeft;
+    } else if (spaceAbove >= cardHeight + gap) {
+      // Enough room cleanly above the highlighted element.
+      top = highlightRect.top - gap - cardHeight;
+      left = clampedLeft;
+    } else if (spaceLeft >= cardWidth + gap) {
+      // Tall element on wide screen (e.g. ChronoStream on desktop): place beside it on the left.
+      left = highlightRect.left - gap - cardWidth;
+      top = Math.max(margin, Math.min(viewport.height - cardHeight - margin, highlightRect.top + 40));
+    } else if (spaceRight >= cardWidth + gap) {
+      // Tall element on wide screen (e.g. Status Hero on desktop): place beside it on the right.
+      left = targetRight + gap;
+      top = Math.max(margin, Math.min(viewport.height - cardHeight - margin, highlightRect.top + 40));
     } else {
-      cardStyle = {
-        width: `${cardWidth}px`,
-        left: `${Math.round(clampedLeft)}px`,
-        bottom: `${Math.max(12, Math.round(viewport.height - highlightRect.top + 14))}px`,
-      };
+      // Small mobile viewport & tall target: dock cleanly near the bottom inside viewport.
+      left = Math.round((viewport.width - cardWidth) / 2);
+      top = viewport.height - cardHeight - margin - 8;
     }
   }
+
+  // Final hard clamp so the card can never clip off any edge on desktop or mobile.
+  top = Math.round(Math.max(margin, Math.min(viewport.height - cardHeight - margin, top)));
+  left = Math.round(Math.max(margin, Math.min(viewport.width - cardWidth - margin, left)));
+
+  const cardStyle = {
+    width: `${cardWidth}px`,
+    left: `${left}px`,
+    top: `${top}px`,
+  };
 
   return (
     <div className="tour-overlay" role="dialog" aria-modal="true" aria-label={currentStep.title}>
@@ -161,7 +198,7 @@ function SpotlightTour({ open, onClose }) {
         <div className="tour-backdrop-plain" />
       )}
 
-      <div className="tour-card" style={cardStyle}>
+      <div ref={cardRef} className="tour-card" style={cardStyle}>
         <div className="tour-card-top">
           <span className="tour-counter">
             {t.tourStepCounter(stepIndex + 1, activeSteps.length)}
