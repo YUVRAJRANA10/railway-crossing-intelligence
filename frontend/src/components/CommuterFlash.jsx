@@ -5,6 +5,7 @@ import {
   getMessages,
   sendMessage,
 } from "../services/crossingApi.js";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const REPORT_TAGS = [
   "GATE OPEN",
@@ -27,6 +28,7 @@ function CommuterFlash({
   gateNumber,
   user,
 }) {
+  const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [message, setMessage] = useState("");
@@ -176,6 +178,7 @@ function CommuterFlash({
       <button
         type="button"
         className="flash-fab"
+        data-tour="flash-fab"
         onClick={() => setIsOpen(true)}
         aria-label={`Open commuter flash. ${unreadCount} unread messages`}
       >
@@ -209,35 +212,33 @@ function CommuterFlash({
 
               <div className="flash-chat-heading">
                 <div className="flash-chat-title">
-                  COMMUTER FLASH
+                  {t.flashTitle}
 
                   <span className="flash-live-status">
                     <span></span>
-                    {chatConnection === "live" ? "LIVE" : chatConnection === "offline" ? "RECONNECTING" : "CONNECTING"}
+                    {chatConnection === "live"
+                      ? t.flashLive
+                      : chatConnection === "offline"
+                      ? t.flashReconnecting
+                      : t.flashConnecting}
                   </span>
                 </div>
 
                 <div className="flash-chat-location">
-                  {crossingName?.toUpperCase()} • GATE {gateNumber}
+                  {crossingName?.toUpperCase()} • {t.gateWord} {gateNumber}
                 </div>
               </div>
             </header>
 
             <div className="flash-chat-messages">
-              <div className="flash-day-label">
-                RECENT OBSERVATIONS
-              </div>
+              <div className="flash-day-label">{t.recentObservations}</div>
 
               {loading && (
-                <div className="flash-day-label">
-                  Loading messages...
-                </div>
+                <div className="flash-day-label">{t.loadingMessages}</div>
               )}
 
               {!loading && messages.length === 0 && !error && (
-                <div className="flash-day-label">
-                  No observations yet. Be the first to share one.
-                </div>
+                <div className="flash-day-label">{t.noMessages}</div>
               )}
 
               {messages.map((item) => (
@@ -249,9 +250,7 @@ function CommuterFlash({
                 >
                   <div className="flash-message-wrapper">
                     <div className="flash-anonymous">
-                      {item.isOwn
-                        ? "You · Anonymous"
-                        : "Anonymous commuter"}
+                      {item.isOwn ? t.youAnonymous : t.anonymousCommuter}
                     </div>
 
                     <div
@@ -259,7 +258,9 @@ function CommuterFlash({
                         item.isOwn ? "sent" : "received"
                       }`}
                     >
-                      <span className="flash-type">{item.type}</span>
+                      <span className="flash-type">
+                        {t.tags[item.type] || item.type}
+                      </span>
                       <span className="flash-text">{item.text}</span>
                     </div>
 
@@ -276,24 +277,19 @@ function CommuterFlash({
             {user ? (
               <form className="flash-composer" onSubmit={handleSubmit}>
                 <div className="flash-composer-content">
-                  <label
-                    className="flash-tag-label"
-                    htmlFor="flash-report-tag"
-                  >
-                    OBSERVATION TYPE
+                  <label className="flash-tag-label" htmlFor="flash-report-tag">
+                    {t.observationType}
                   </label>
 
                   <select
                     id="flash-report-tag"
                     className="flash-tag-select"
                     value={selectedTag}
-                    onChange={(event) =>
-                      setSelectedTag(event.target.value)
-                    }
+                    onChange={(event) => setSelectedTag(event.target.value)}
                   >
                     {REPORT_TAGS.map((tag) => (
                       <option key={tag} value={tag}>
-                        {tag}
+                        {t.tags[tag] || tag}
                       </option>
                     ))}
                   </select>
@@ -305,13 +301,15 @@ function CommuterFlash({
                       setMessage(event.target.value);
                       setError("");
                     }}
-                    placeholder="Report what you see..."
+                    placeholder={t.reportPlaceholder}
                     maxLength={140}
-                    aria-label="Your observation"
+                    aria-label={t.observationType}
                   />
 
                   <div className="flash-input-meta">
-                    <span>{message.length}/140 characters</span>
+                    <span>
+                      {message.length}/140 {t.charactersSuffix}
+                    </span>
                   </div>
 
                   {error && (
@@ -333,9 +331,7 @@ function CommuterFlash({
             ) : (
               <div className="flash-composer">
                 <div className="flash-composer-content">
-                  <div className="flash-day-label">
-                    Sign in with Google to send an observation.
-                  </div>
+                  <div className="flash-day-label">{t.signInToChat}</div>
                 </div>
               </div>
             )}
@@ -346,9 +342,7 @@ function CommuterFlash({
               </div>
             )}
 
-            <div className="flash-chat-footer">
-              Anonymous • Messages saved for this crossing
-            </div>
+            <div className="flash-chat-footer">{t.flashFooter}</div>
           </section>
         </div>
       )}

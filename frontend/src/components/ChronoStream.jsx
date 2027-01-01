@@ -1,3 +1,5 @@
+import { useLanguage } from "../i18n/LanguageContext.jsx";
+
 function formatShortTime(dateValue) {
   return new Date(dateValue).toLocaleTimeString([], {
     hour: "numeric",
@@ -38,21 +40,21 @@ function getContinuousClosureBlocks(trains = [], closures = []) {
 }
 
 function ChronoStream({ trains, closures = [] }) {
+  const { t } = useLanguage();
+
   if (!trains || trains.length === 0) {
     return (
-      <section className="chrono-stream">
+      <section className="chrono-stream" data-tour="chrono-stream">
         <div className="section-header">
           <div className="section-title">
             <span className="section-icon">⌁</span>
-            <span>UPCOMING TRAINS</span>
+            <span>{t.upcomingTrains}</span>
           </div>
 
-          <span className="section-meta">NEXT 2 HOURS</span>
+          <span className="section-meta">{t.nextTwoHours}</span>
         </div>
 
-        <div className="empty-stream">
-          No upcoming crossing events detected.
-        </div>
+        <div className="empty-stream">{t.emptyStream}</div>
       </section>
     );
   }
@@ -60,14 +62,14 @@ function ChronoStream({ trains, closures = [] }) {
   const continuousBlocks = getContinuousClosureBlocks(trains, closures);
 
   return (
-    <section className="chrono-stream">
+    <section className="chrono-stream" data-tour="chrono-stream">
       <div className="section-header">
         <div className="section-title">
           <span className="section-icon">⌁</span>
-          <span>UPCOMING TRAINS</span>
+          <span>{t.upcomingTrains}</span>
         </div>
 
-        <span className="section-meta">NEXT 2 HOURS</span>
+        <span className="section-meta">{t.nextTwoHours}</span>
       </div>
 
       {continuousBlocks.length > 0 && (
@@ -79,14 +81,15 @@ function ChronoStream({ trains, closures = [] }) {
               role="status"
             >
               <div className="continuous-closure-title">
-                CONTINUOUS CLOSURE • {block.count} back-to-back trains
+                {t.continuousTitle(block.count)}
               </div>
               <div className="continuous-closure-meta">
-                Gate may stay closed{" "}
-                <strong>
-                  {formatShortTime(block.start)} → {formatShortTime(block.end)}
-                </strong>{" "}
-                (~{block.durationMinutes} min • {block.trainNumbers.join(", ")})
+                {t.continuousMeta(
+                  formatShortTime(block.start),
+                  formatShortTime(block.end),
+                  block.durationMinutes,
+                  block.trainNumbers.join(", ")
+                )}
               </div>
             </div>
           ))}
@@ -117,7 +120,7 @@ function ChronoStream({ trains, closures = [] }) {
           const closure =
             closureStart && closureEnd
               ? `${formatShortTime(closureStart)} → ${formatShortTime(closureEnd)}`
-              : "Unavailable";
+              : t.unavailable;
 
           return (
             <div className="timeline-item" key={`${item.train}-${index}`}>
@@ -134,9 +137,9 @@ function ChronoStream({ trains, closures = [] }) {
                   <span className="train-time">{time}</span>
 
                   {index === 0 ? (
-                    <span className="train-badge next">NEXT APPROACH</span>
+                    <span className="train-badge next">{t.nextApproach}</span>
                   ) : (
-                    <span className="train-badge">UPCOMING</span>
+                    <span className="train-badge">{t.upcomingBadge}</span>
                   )}
                 </div>
 
@@ -147,7 +150,7 @@ function ChronoStream({ trains, closures = [] }) {
                 <div className="train-meta">
                   {item.status?.toUpperCase() || "UNKNOWN"}
                   {" • "}
-                  ESTIMATED CLOSURE {closure}
+                  {t.estimatedClosureLabel} {closure}
                 </div>
               </div>
             </div>

@@ -7,6 +7,8 @@ import CommuterFlash from "./components/CommuterFlash.jsx";
 import CrossSenseHeader from "./components/CrossSenseHeader.jsx";
 import CrossingStatusHero from "./components/CrossingStatusHero.jsx";
 import ChronoStream from "./components/ChronoStream.jsx";
+import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx";
+import { useLanguage } from "./i18n/LanguageContext.jsx";
 
 import {
   getCrossings,
@@ -16,9 +18,14 @@ import {
 import "./App.css";
 
 function App() {
+  const { t } = useLanguage();
+
   // Authentication state
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+
+  // Onboarding spotlight tour state
+  const [tourOpen, setTourOpen] = useState(false);
 
   // Crossing state
   const [crossings, setCrossings] = useState([]);
@@ -126,13 +133,22 @@ function App() {
     };
   }, [selectedCrossingId]);
 
+  // Auto-launch the live spotlight tour once for first-time visitors (signed-in or anonymous).
+  useEffect(() => {
+    if (!authReady || loading || error || !data?.crossing) return;
+    if (hasCompletedTour()) return;
+
+    const timer = window.setTimeout(() => setTourOpen(true), 450);
+    return () => window.clearTimeout(timer);
+  }, [authReady, loading, error, data?.crossing]);
+
   // Wait until Firebase restores the user's session.
   if (!authReady) {
     return (
       <main className="app-shell">
         <div className="loading-screen">
           <div className="loading-dot"></div>
-          INITIALIZING CROSSSENSE...
+          {t.initializing}
         </div>
       </main>
     );
@@ -144,7 +160,7 @@ function App() {
       <main className="app-shell">
         <div className="loading-screen">
           <div className="loading-dot"></div>
-          CONNECTING TO CROSSSENSE...
+          {t.connecting}
         </div>
       </main>
     );
@@ -157,7 +173,7 @@ function App() {
         <div className="error-screen">
           <div className="error-icon">!</div>
 
-          <h1>CROSSSENSE CONNECTION ERROR</h1>
+          <h1>{t.connectionErrorTitle}</h1>
 
           <p>{error}</p>
 
@@ -165,7 +181,7 @@ function App() {
             type="button"
             onClick={() => window.location.reload()}
           >
-            Retry
+            {t.retry}
           </button>
         </div>
       </main>
@@ -185,23 +201,23 @@ function App() {
     <main className="app-shell">
       <div className="dashboard">
         {/* Header with Google sign-in / user account */}
-        <CrossSenseHeader user={user} />
+        <CrossSenseHeader user={user} onStartTour={() => setTourOpen(true)} />
 
         {/* Current crossing information */}
         <div className="location-label">
           <span>{activeCrossing.name.toUpperCase()}</span>
           <span>•</span>
-          <span>GATE {activeCrossing.gateNumber}</span>
+          <span>
+            {t.gateWord} {activeCrossing.gateNumber}
+          </span>
           <span>•</span>
-          <span>{data.station?.code || "STATION"}</span>
+          <span>{data.station?.code || t.stationFallback}</span>
         </div>
 
         {/* Crossing selector appears when multiple crossings exist */}
         {crossings.length > 1 && (
           <div className="crossing-selector">
-            <label htmlFor="crossing-select">
-              Select crossing:
-            </label>
+            <label htmlFor="crossing-select">{t.selectCrossing}</label>
 
             <select
               id="crossing-select"
@@ -260,6 +276,9 @@ function App() {
           gateNumber={activeCrossing.gateNumber}
           user={user}
         />
+
+        {/* First-time live spotlight tutorial (also replayable via ? button) */}
+        <SpotlightTour open={tourOpen} onClose={() => setTourOpen(false)} />
       </div>
     </main>
   );

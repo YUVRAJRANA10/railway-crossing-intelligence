@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 function detectIsIos() {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
-  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
 }
 
 function detectIsStandalone() {
@@ -15,9 +19,12 @@ function detectIsStandalone() {
 }
 
 function InstallAppButton() {
+  const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [isStandalone, setIsStandalone] = useState(detectIsStandalone);
-  const [activeTab, setActiveTab] = useState(() => (detectIsIos() ? "ios" : "android"));
+  const [activeTab, setActiveTab] = useState(() =>
+    detectIsIos() ? "ios" : "android"
+  );
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [installNotice, setInstallNotice] = useState("");
 
@@ -47,7 +54,6 @@ function InstallAppButton() {
     };
   }, []);
 
-  // Close modal on Escape key.
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (event) => {
@@ -57,7 +63,6 @@ function InstallAppButton() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen]);
 
-  // Hide the install button completely once running as an installed app.
   if (isStandalone) {
     return null;
   }
@@ -70,10 +75,12 @@ function InstallAppButton() {
     if (choice?.outcome === "accepted") {
       setIsOpen(false);
     } else {
-      setInstallNotice("You can install anytime from the steps below.");
+      setInstallNotice(t.installDeclined);
     }
     setDeferredPrompt(null);
   }
+
+  const steps = activeTab === "ios" ? t.iosSteps : t.androidSteps;
 
   return (
     <>
@@ -84,8 +91,8 @@ function InstallAppButton() {
           setInstallNotice("");
           setIsOpen(true);
         }}
-        title="Add CrossSense to Home Screen"
-        aria-label="Add CrossSense to Home Screen"
+        title={t.installAria}
+        aria-label={t.installAria}
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -96,7 +103,7 @@ function InstallAppButton() {
             strokeLinejoin="round"
           />
         </svg>
-        <span className="install-trigger-label">Install</span>
+        <span className="install-trigger-label">{t.installBtn}</span>
       </button>
 
       {isOpen && (
@@ -115,17 +122,15 @@ function InstallAppButton() {
             <div className="install-modal-header">
               <div>
                 <h2 id="install-modal-title" className="install-modal-title">
-                  Add CrossSense to Home Screen
+                  {t.installTitle}
                 </h2>
-                <p className="install-modal-subtitle">
-                  Open Gate 110 in one tap — full-screen like an app.
-                </p>
+                <p className="install-modal-subtitle">{t.installSubtitle}</p>
               </div>
               <button
                 type="button"
                 className="install-close-btn"
                 onClick={() => setIsOpen(false)}
-                aria-label="Close install guide"
+                aria-label="Close"
               >
                 ×
               </button>
@@ -137,7 +142,7 @@ function InstallAppButton() {
                 className="install-primary-btn"
                 onClick={handleOneTapInstall}
               >
-                Install CrossSense Now
+                {t.installNow}
               </button>
             )}
 
@@ -153,7 +158,7 @@ function InstallAppButton() {
                 className={`install-tab ${activeTab === "ios" ? "active" : ""}`}
                 onClick={() => setActiveTab("ios")}
               >
-                iPhone (Safari)
+                {t.iosTab}
               </button>
               <button
                 type="button"
@@ -162,42 +167,25 @@ function InstallAppButton() {
                 className={`install-tab ${activeTab === "android" ? "active" : ""}`}
                 onClick={() => setActiveTab("android")}
               >
-                Android (Chrome)
+                {t.androidTab}
               </button>
             </div>
 
-            {activeTab === "ios" ? (
-              <ol className="install-steps">
-                <li>
-                  Open this link in <strong>Safari</strong> <em>(not WhatsApp or Chrome)</em>.
+            <ol className="install-steps">
+              {steps.map((step, index) => (
+                <li key={index}>
+                  {step.before}
+                  <strong>{step.bold}</strong>
+                  {step.code && (
+                    <>
+                      {" "}
+                      (<code>{step.code}</code>)
+                    </>
+                  )}
+                  {step.after}
                 </li>
-                <li>
-                  Tap the <strong>Share</strong> button (<code>□↑</code>) at the bottom
-                  (or inside <code>⋯</code> on newer iOS).
-                </li>
-                <li>
-                  Scroll down and tap <strong>Add to Home Screen</strong>.
-                </li>
-                <li>
-                  Keep <strong>Open as Web App</strong> ON and tap <strong>Add</strong>.
-                </li>
-              </ol>
-            ) : (
-              <ol className="install-steps">
-                <li>
-                  Open this link in <strong>Chrome</strong> (or tap the button above if shown).
-                </li>
-                <li>
-                  Tap the menu icon (<strong><code>⋮</code></strong>) at the top right.
-                </li>
-                <li>
-                  Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
-                </li>
-                <li>
-                  Confirm <strong>Install</strong> — CrossSense appears on your Home Screen.
-                </li>
-              </ol>
-            )}
+              ))}
+            </ol>
           </div>
         </div>
       )}

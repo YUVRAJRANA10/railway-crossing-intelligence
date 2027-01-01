@@ -6,6 +6,7 @@ import {
   submitGateReport,
   removeGateReport,
 } from "../services/crossingApi.js";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const SOCKET_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
@@ -21,14 +22,14 @@ function VoteIcon({ direction }) {
   );
 }
 
-function formatDataAge(lastUpdatedAt, now) {
+function formatDataAge(lastUpdatedAt, now, t) {
   if (!lastUpdatedAt) return null;
   const updatedMs = new Date(lastUpdatedAt).getTime();
   if (isNaN(updatedMs)) return null;
   const diffMinutes = Math.max(0, Math.floor((now.getTime() - updatedMs) / 60000));
-  if (diffMinutes < 1) return "Updated just now";
-  if (diffMinutes === 1) return "Updated 1 min ago";
-  return `Updated ${diffMinutes} min ago`;
+  if (diffMinutes < 1) return t.updatedJustNow;
+  if (diffMinutes === 1) return t.updatedOneMin;
+  return t.updatedMinsAgo(diffMinutes);
 }
 
 function CrossingStatusHero({
@@ -42,6 +43,7 @@ function CrossingStatusHero({
   freshness,
   onCycleChanged,
 }) {
+  const { t } = useLanguage();
   const [now, setNow] = useState(new Date());
   const [myReport, setMyReport] = useState(null);
   const [discrepancy, setDiscrepancy] = useState(null);
@@ -86,7 +88,14 @@ function CrossingStatusHero({
 
         setReports(response.reports || { down: 0, open: 0 });
         setMyReport(response.myReport ?? null);
-        setDiscrepancy(response.hasDiscrepancy ? response.discrepancyMessage : null);
+        setDiscrepancy(
+          response.hasDiscrepancy
+            ? {
+                type: response.discrepancyType,
+                message: response.discrepancyMessage,
+              }
+            : null
+        );
       } catch (error) {
         if (!cancelled) setReportError(error.message);
       }
@@ -119,7 +128,14 @@ function CrossingStatusHero({
       }
 
       setReports(payload.reports || { down: 0, open: 0 });
-      setDiscrepancy(payload.hasDiscrepancy ? payload.discrepancyMessage : null);
+      setDiscrepancy(
+        payload.hasDiscrepancy
+          ? {
+              type: payload.discrepancyType,
+              message: payload.discrepancyMessage,
+            }
+          : null
+      );
     });
 
     socket.on("prediction:cycle_changed", (payload) => {
@@ -147,10 +163,9 @@ function CrossingStatusHero({
     if (!trains || trains.length === 0) {
       return {
         type: "clear",
-        label: "NO ACTIVE CLOSURE",
-        value: "OPEN",
-        description:
-          "No closure is expected in the next two hours.",
+        label: t.noActiveClosure,
+        value: t.openValue,
+        description: t.descNoClosure2h,
       };
     }
 
@@ -164,9 +179,8 @@ function CrossingStatusHero({
     });
 
     if (activeTrains.length > 0) {
-      // Find latest closure end across all currently active overlapping closures
       const latestEnd = new Date(
-        Math.max(...activeTrains.map((t) => new Date(t.closure.end).getTime()))
+        Math.max(...activeTrains.map((tItem) => new Date(tItem.closure.end).getTime()))
       );
 
       const remainingSeconds = Math.max(
@@ -182,16 +196,16 @@ function CrossingStatusHero({
         remainingSeconds % 60
       ).padStart(2, "0");
 
-      const trainLabels = activeTrains.map((t) => t.train).join(", ");
+      const trainLabels = activeTrains.map((tItem) => tItem.train).join(", ");
 
       return {
         type: "closed",
-        label: "ESTIMATED CLOSED",
+        label: t.estimatedClosed,
         value: `${minutes}:${seconds}`,
         description:
           activeTrains.length > 1
-            ? `Continuous closure for ${activeTrains.length} overlapping trains (${trainLabels}).`
-            : `Based on the estimated closure window for train ${activeTrains[0].train}.`,
+            ? t.descMultiClosure(activeTrains.length, trainLabels)
+            : t.descSingleClosure(activeTrains[0].train),
       };
     }
 
@@ -211,19 +225,18 @@ function CrossingStatusHero({
       if (minutesUntil <= 10 && minutesUntil >= 0) {
         return {
           type: "closing",
-          label: "CLOSING SOON",
-          value: `${minutesUntil} MIN`,
-          description:
-            `Train ${nextTrain.train} is approaching the crossing.`,
+          label: t.closingSoon,
+          value: `${minutesUntil} ${t.minUnit}`,
+          description: t.descApproaching(nextTrain.train),
         };
       }
     }
 
     return {
       type: "clear",
-      label: "CLEAR",
-      value: "OPEN",
-      description: "No closure is currently expected.",
+      label: t.clearLabel,
+      value: t.openValue,
+      description: t.descClearNow,
     };
   };
 
@@ -231,18 +244,39 @@ function CrossingStatusHero({
   const status = !dataComplete
     ? {
         type: predictedState === "CLOSED" ? "closed" : "clear",
-        label: predictedState === "CLOSED" ? "LAST CONFIRMED CLOSED" : "LAST CONFIRMED OPEN",
-        value: predictedState || "UNKNOWN",
-        description: dataWarning || "Live train information is incomplete.",
+        label:
+          predictedState === "CLOSED"
+            ? t.lastConfirmedClosed
+            : t.lastConfirmedOpen,
+        value:
+          predictedState === "CLOSED"
+            ? t.closedValue
+            : predictedState === "OPEN"
+            ? t.openValue
+            : t.unknownValue,
+        description: dataWarning || t.descIncompleteFallback,
       }
     : predictedState === "CLOSED" && calculatedStatus.type !== "closed"
-    ? { ...calculatedStatus, type: "closed", label: "ESTIMATED CLOSED", value: "CLOSED" }
+    ? {
+        ...calculatedStatus,
+        type: "closed",
+        label: t.estimatedClosed,
+        value: t.closedValue,
+      }
     : calculatedStatus;
   const nextTrain = trains?.[0];
 
+  const discrepancyText = discrepancy
+    ? discrepancy.type === "COMMUNITY_REPORTS_CLOSED"
+      ? t.discrepancyDownMsg
+      : discrepancy.type === "COMMUNITY_REPORTS_OPEN"
+      ? t.discrepancyOpenMsg
+      : discrepancy.message
+    : null;
+
   async function handleReport(type) {
     if (!user) {
-      setReportError("Sign in with Google to submit a gate report.");
+      setReportError(t.signInToSubmitReport);
       return;
     }
 
@@ -259,7 +293,14 @@ function CrossingStatusHero({
 
       setReports(response.reports || { down: 0, open: 0 });
       setMyReport(response.myReport ?? null);
-      setDiscrepancy(response.hasDiscrepancy ? response.discrepancyMessage : null);
+      setDiscrepancy(
+        response.hasDiscrepancy
+          ? {
+              type: response.discrepancyType,
+              message: response.discrepancyMessage,
+            }
+          : null
+      );
     } catch (error) {
       setReportError(error.message);
     } finally {
@@ -268,9 +309,9 @@ function CrossingStatusHero({
   }
 
   return (
-    <section className={`status-hero ${status.type}`}>
+    <section className={`status-hero ${status.type}`} data-tour="status-hero">
       <div className="status-top-row">
-        <span>CROSSING STATUS</span>
+        <span>{t.crossingStatus}</span>
 
         <span className="status-label">
           <span className="status-indicator"></span>
@@ -286,17 +327,17 @@ function CrossingStatusHero({
         <div className="dial-content">
           <span className="dial-caption">
             {status.type === "closed"
-              ? "EST. REMAINING"
+              ? t.estRemaining
               : status.type === "closing"
-              ? "NEXT TRAIN"
-              : "CURRENT STATUS"}
+              ? t.nextTrainCaption
+              : t.currentStatusCaption}
           </span>
 
           <div className="dial-value">{status.value}</div>
 
           {nextTrain && (
             <div className="next-train-pill">
-              🚆 TRAIN {nextTrain.train}
+              🚆 {t.trainPrefix} {nextTrain.train}
             </div>
           )}
         </div>
@@ -305,10 +346,12 @@ function CrossingStatusHero({
       <p className="status-description">{status.description}</p>
 
       {!dataComplete && (
-        <div className="report-discrepancy" role="status">{dataWarning || "Live data is incomplete; showing the last confirmed prediction."}</div>
+        <div className="report-discrepancy" role="status">
+          {dataWarning || t.bannerIncompleteDefault}
+        </div>
       )}
 
-      <div className="verification-row">
+      <div className="verification-row" data-tour="vote-buttons">
         <button
           type="button"
           className={`verify-button positive ${
@@ -319,8 +362,12 @@ function CrossingStatusHero({
           aria-pressed={myReport === "down"}
         >
           <VoteIcon direction="down" />
-          <span>{myReport === "down" ? "Reported Gate Down" : "Gate Down"}</span>
-          {myReport === "down" && <span className="vote-check" aria-label="Selected">✓</span>}
+          <span>{myReport === "down" ? t.reportedGateDown : t.gateDown}</span>
+          {myReport === "down" && (
+            <span className="vote-check" aria-label="Selected">
+              ✓
+            </span>
+          )}
         </button>
 
         <button
@@ -333,39 +380,41 @@ function CrossingStatusHero({
           aria-pressed={myReport === "open"}
         >
           <VoteIcon direction="up" />
-          <span>{myReport === "open" ? "Reported Gate Open" : "Gate Open"}</span>
-          {myReport === "open" && <span className="vote-check" aria-label="Selected">✓</span>}
+          <span>{myReport === "open" ? t.reportedGateOpen : t.gateOpen}</span>
+          {myReport === "open" && (
+            <span className="vote-check" aria-label="Selected">
+              ✓
+            </span>
+          )}
         </button>
       </div>
 
       <div className="crowd-summary">
-        <div className="crowd-title">COMMUTER REPORTS</div>
+        <div className="crowd-title">{t.commuterReportsTitle}</div>
 
         <div className="crowd-counts">
-          <span><VoteIcon direction="down" /> {reports.down} Gate Down</span>
-          <span><VoteIcon direction="up" /> {reports.open} Gate Open</span>
+          <span>
+            <VoteIcon direction="down" /> {reports.down} {t.gateDown}
+          </span>
+          <span>
+            <VoteIcon direction="up" /> {reports.open} {t.gateOpen}
+          </span>
         </div>
 
-        {discrepancy && (
+        {discrepancyText && (
           <div className="report-discrepancy" role="alert">
-            {discrepancy} Reports in this cycle may reflect a gate state that differs from the railway estimate.
+            {discrepancyText} {t.discrepancySuffix}
           </div>
         )}
 
         {myReport && user && (
-          <div className="my-report-note">
-            Your report is saved. Tap again to remove it.
-          </div>
+          <div className="my-report-note">{t.reportSavedNote}</div>
         )}
 
-        {!user && (
-          <div className="my-report-note">
-            Sign in with Google to report the gate status.
-          </div>
-        )}
+        {!user && <div className="my-report-note">{t.signInToReport}</div>}
 
         {reportLoading && (
-          <div className="my-report-note">Saving report...</div>
+          <div className="my-report-note">{t.savingReport}</div>
         )}
 
         {reportError && (
@@ -378,17 +427,17 @@ function CrossingStatusHero({
       <div className="status-footnote">
         <span className={freshness?.isStale ? "dot-stale" : ""}>●</span>
         {(() => {
-          const ageLabel = formatDataAge(freshness?.lastUpdatedAt, now);
+          const ageLabel = formatDataAge(freshness?.lastUpdatedAt, now, t);
           if (freshness?.isStale && ageLabel) {
-            return `Showing last known data • ${ageLabel}`;
+            return t.staleFootnote(ageLabel);
           }
           if (ageLabel && freshness?.budgetMode) {
-            return `${ageLabel} • Quota-saving mode`;
+            return t.budgetFootnote(ageLabel);
           }
           if (ageLabel) {
-            return `Estimate from train data • ${ageLabel}`;
+            return t.freshFootnote(ageLabel);
           }
-          return "Crossing status is estimated from train movement information";
+          return t.defaultFootnote;
         })()}
       </div>
     </section>
