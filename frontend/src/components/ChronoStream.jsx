@@ -1,4 +1,43 @@
-function ChronoStream({ trains }) {
+function formatShortTime(dateValue) {
+  return new Date(dateValue).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function getContinuousClosureBlocks(trains = [], closures = []) {
+  if (!Array.isArray(trains) || trains.length < 2 || !Array.isArray(closures)) {
+    return [];
+  }
+
+  return closures
+    .map((block) => {
+      const startMs = new Date(block.start).getTime();
+      const endMs = new Date(block.end).getTime();
+      if (isNaN(startMs) || isNaN(endMs)) return null;
+
+      const overlappingTrains = trains.filter((train) => {
+        if (!train?.closure) return false;
+        const tStart = new Date(train.closure.start).getTime();
+        const tEnd = new Date(train.closure.end).getTime();
+        return tStart <= endMs && tEnd >= startMs;
+      });
+
+      if (overlappingTrains.length < 2) return null;
+
+      const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60000));
+      return {
+        start: block.start,
+        end: block.end,
+        count: overlappingTrains.length,
+        durationMinutes,
+        trainNumbers: overlappingTrains.map((t) => t.train),
+      };
+    })
+    .filter(Boolean);
+}
+
+function ChronoStream({ trains, closures = [] }) {
   if (!trains || trains.length === 0) {
     return (
       <section className="chrono-stream">
@@ -8,7 +47,7 @@ function ChronoStream({ trains }) {
             <span>UPCOMING TRAINS</span>
           </div>
 
-        <span className="section-meta">NEXT 2 HOURS</span>
+          <span className="section-meta">NEXT 2 HOURS</span>
         </div>
 
         <div className="empty-stream">
@@ -17,6 +56,8 @@ function ChronoStream({ trains }) {
       </section>
     );
   }
+
+  const continuousBlocks = getContinuousClosureBlocks(trains, closures);
 
   return (
     <section className="chrono-stream">
@@ -29,10 +70,32 @@ function ChronoStream({ trains }) {
         <span className="section-meta">NEXT 2 HOURS</span>
       </div>
 
+      {continuousBlocks.length > 0 && (
+        <div className="continuous-closures">
+          {continuousBlocks.map((block, idx) => (
+            <div
+              className="continuous-closure-banner"
+              key={`${block.start}-${block.end}-${idx}`}
+              role="status"
+            >
+              <div className="continuous-closure-title">
+                CONTINUOUS CLOSURE • {block.count} back-to-back trains
+              </div>
+              <div className="continuous-closure-meta">
+                Gate may stay closed{" "}
+                <strong>
+                  {formatShortTime(block.start)} → {formatShortTime(block.end)}
+                </strong>{" "}
+                (~{block.durationMinutes} min • {block.trainNumbers.join(", ")})
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="timeline">
         {trains.map((item, index) => {
-          const crossing =
-            item.crossing?.crossing;
+          const crossing = item.crossing?.crossing;
 
           const rawArrival =
             item.estimatedArrival ||
@@ -41,63 +104,39 @@ function ChronoStream({ trains }) {
 
           const arrival = rawArrival ? new Date(rawArrival) : null;
 
-          const closureStart =
-            item.closure?.start
-              ? new Date(item.closure.start)
-              : null;
+          const closureStart = item.closure?.start
+            ? new Date(item.closure.start)
+            : null;
 
-          const closureEnd =
-            item.closure?.end
-              ? new Date(item.closure.end)
-              : null;
+          const closureEnd = item.closure?.end
+            ? new Date(item.closure.end)
+            : null;
 
-          const time = arrival
-            ? arrival.toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              })
-            : "N/A";
+          const time = arrival ? formatShortTime(arrival) : "N/A";
 
           const closure =
             closureStart && closureEnd
-              ? `${closureStart.toLocaleTimeString([], {
-                  hour: "numeric",
-                  minute: "2-digit",
-                })} → ${closureEnd.toLocaleTimeString([], {
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}`
+              ? `${formatShortTime(closureStart)} → ${formatShortTime(closureEnd)}`
               : "Unavailable";
 
           return (
-            <div
-              className="timeline-item"
-              key={`${item.train}-${index}`}
-            >
+            <div className="timeline-item" key={`${item.train}-${index}`}>
               <div className="timeline-node">
                 <span
                   className={
-                    index === 0
-                      ? "timeline-dot active"
-                      : "timeline-dot"
+                    index === 0 ? "timeline-dot active" : "timeline-dot"
                   }
                 ></span>
               </div>
 
               <div className="timeline-content">
                 <div className="timeline-top">
-                  <span className="train-time">
-                    {time}
-                  </span>
+                  <span className="train-time">{time}</span>
 
                   {index === 0 ? (
-                    <span className="train-badge next">
-                      NEXT APPROACH
-                    </span>
+                    <span className="train-badge next">NEXT APPROACH</span>
                   ) : (
-                    <span className="train-badge">
-                      UPCOMING
-                    </span>
+                    <span className="train-badge">UPCOMING</span>
                   )}
                 </div>
 
@@ -108,12 +147,9 @@ function ChronoStream({ trains }) {
                 <div className="train-meta">
                   {item.status?.toUpperCase() || "UNKNOWN"}
                   {" • "}
-                  ESTIMATED CLOSURE
-                  {" "}
-                  {closure}
+                  ESTIMATED CLOSURE {closure}
                 </div>
               </div>
-
             </div>
           );
         })}

@@ -7,6 +7,7 @@ const {
   getLiveStationBoardWithMeta,
   getRailRadarQuotaSummary,
 } = require("../services/railRadar.service");
+const { broadcastReportUpdate } = require("../services/chatSocket.service");
 
 const VALID_TYPES = ["down", "open"];
 const CONFLICT_THRESHOLD = 5;
@@ -179,6 +180,19 @@ async function submitReport(req, res, next) {
     // Fire-and-forget early station-board refresh when crowd reports strongly disagree (rate-limited).
     maybeTriggerCrowdRefresh(crossing, activeCycle.state, reports);
 
+    // Broadcast updated aggregate counts (never expose any user's personal identity or myReport).
+    broadcastReportUpdate(crossingId, {
+      crossingId,
+      predictionCycleId: activeCycle.cycleId,
+      predictedState: activeCycle.state,
+      reports,
+      downCount: reports.down,
+      openCount: reports.open,
+      hasDiscrepancy: discrepancy.hasDiscrepancy,
+      discrepancyType: discrepancy.discrepancyType,
+      discrepancyMessage: discrepancy.message,
+    });
+
     return res.json({
       success: true,
       crossingId,
@@ -293,6 +307,18 @@ async function deleteReport(req, res, next) {
 
     const reports = await getCycleReportCounts(crossingId, activeCycle.cycleId);
     const discrepancy = checkDiscrepancy(activeCycle.state, reports);
+
+    broadcastReportUpdate(crossingId, {
+      crossingId,
+      predictionCycleId: activeCycle.cycleId,
+      predictedState: activeCycle.state,
+      reports,
+      downCount: reports.down,
+      openCount: reports.open,
+      hasDiscrepancy: discrepancy.hasDiscrepancy,
+      discrepancyType: discrepancy.discrepancyType,
+      discrepancyMessage: discrepancy.message,
+    });
 
     return res.json({
       success: true,

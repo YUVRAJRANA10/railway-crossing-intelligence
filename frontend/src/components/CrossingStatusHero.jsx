@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { io } from "socket.io-client";
 
 import {
   getGateReports,
   submitGateReport,
   removeGateReport,
 } from "../services/crossingApi.js";
+
+const SOCKET_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function VoteIcon({ direction }) {
   const path = direction === "down"
@@ -37,6 +40,7 @@ function CrossingStatusHero({
   dataComplete = true,
   dataWarning,
   freshness,
+  onCycleChanged,
 }) {
   const [now, setNow] = useState(new Date());
   const [myReport, setMyReport] = useState(null);
@@ -49,17 +53,28 @@ function CrossingStatusHero({
 
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState(null);
+  const activeCycleRef = useRef(predictionCycleId);
+  const onCycleChangedRef = useRef(onCycleChanged);
+
+  useEffect(() => {
+    activeCycleRef.current = predictionCycleId;
+  }, [predictionCycleId]);
+
+  useEffect(() => {
+    onCycleChangedRef.current = onCycleChanged;
+  }, [onCycleChanged]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Load public counts and, when available, the user's own report.
+  // Load initial report counts + subscribe to live Socket.IO updates (no 30s polling).
   useEffect(() => {
     if (!crossingId) return;
 
     let cancelled = false;
+    let hasConnectedOnce = false;
 
     async function loadReports() {
       try {
@@ -78,11 +93,53 @@ function CrossingStatusHero({
     }
 
     loadReports();
-    const refreshTimer = window.setInterval(loadReports, 30_000);
+
+    const socket = io(SOCKET_URL, {
+      transports: ["websocket", "polling"],
+    });
+
+    socket.on("connect", () => {
+      socket.emit("crossing:join", crossingId, () => {});
+      // On reconnect (not initial connect), resync counts to catch any missed events.
+      if (hasConnectedOnce && !cancelled) {
+        loadReports();
+      }
+      hasConnectedOnce = true;
+    });
+
+    socket.on("report:updated", (payload) => {
+      if (cancelled || !payload) return;
+      if (payload.crossingId && String(payload.crossingId) !== String(crossingId)) return;
+      if (
+        activeCycleRef.current &&
+        payload.predictionCycleId &&
+        payload.predictionCycleId !== activeCycleRef.current
+      ) {
+        return;
+      }
+
+      setReports(payload.reports || { down: 0, open: 0 });
+      setDiscrepancy(payload.hasDiscrepancy ? payload.discrepancyMessage : null);
+    });
+
+    socket.on("prediction:cycle_changed", (payload) => {
+      if (cancelled || !payload) return;
+      if (payload.crossingId && String(payload.crossingId) !== String(crossingId)) return;
+      if (
+        payload.predictionCycleId &&
+        payload.predictionCycleId !== activeCycleRef.current
+      ) {
+        activeCycleRef.current = payload.predictionCycleId;
+        setReports({ down: 0, open: 0 });
+        setMyReport(null);
+        setDiscrepancy(null);
+        onCycleChangedRef.current?.(payload);
+      }
+    });
 
     return () => {
       cancelled = true;
-      window.clearInterval(refreshTimer);
+      socket.disconnect();
     };
   }, [crossingId, user?.uid, predictionCycleId]);
 
@@ -195,15 +252,11 @@ function CrossingStatusHero({
     setReportError(null);
 
     try {
-      if (myReport === type) {
-        await removeGateReport(crossingId);
-        setMyReport(null);
-      } else {
-        await submitGateReport(crossingId, type);
-        setMyReport(type);
-      }
+      const response =
+        myReport === type
+          ? await removeGateReport(crossingId)
+          : await submitGateReport(crossingId, type);
 
-      const response = await getGateReports(crossingId);
       setReports(response.reports || { down: 0, open: 0 });
       setMyReport(response.myReport ?? null);
       setDiscrepancy(response.hasDiscrepancy ? response.discrepancyMessage : null);

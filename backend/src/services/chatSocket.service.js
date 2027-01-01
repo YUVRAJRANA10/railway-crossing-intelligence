@@ -37,4 +37,17 @@ function broadcastChatMessage(crossingId, message) {
   io?.to(`crossing:${crossingId}`).emit("chat:message", message);
 }
 
-module.exports = { initializeChatSocket, broadcastChatMessage };
+function broadcastReportUpdate(crossingId, payload) {
+  io?.to(`crossing:${crossingId}`).emit("report:updated", payload);
+}
+
+function broadcastCycleChanged(crossingId, payload) {
+  io?.to(`crossing:${crossingId}`).emit("prediction:cycle_changed", payload);
+}
+
+module.exports = {
+  initializeChatSocket,
+  broadcastChatMessage,
+  broadcastReportUpdate,
+  broadcastCycleChanged,
+};

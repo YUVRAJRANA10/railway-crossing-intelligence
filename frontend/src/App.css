@@ -1798,6 +1798,209 @@ body {
   cursor: wait;
 }
 
+/* =========================================================
+   INSTALL APP BUTTON & GUIDE MODAL
+   ========================================================= */
+
+.install-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(78, 222, 163, 0.35);
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: rgba(78, 222, 163, 0.08);
+  color: #4edea3;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.install-trigger-btn:hover {
+  background: rgba(78, 222, 163, 0.16);
+  border-color: rgba(78, 222, 163, 0.6);
+}
+
+.install-trigger-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.install-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 8, 12, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.install-modal {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: #11141b;
+  color: #e2e2eb;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.install-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.install-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f3f5f9;
+}
+
+.install-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #8f9aa6;
+}
+
+.install-close-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #c7d0d9;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.install-primary-btn {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 9px;
+  background: #4edea3;
+  color: #08120e;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.install-notice {
+  margin: 0 0 10px;
+  font-size: 11px;
+  color: #8f9aa6;
+}
+
+.install-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #0c0e14;
+}
+
+.install-tab {
+  border: none;
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: transparent;
+  color: #8f9aa6;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.install-tab.active {
+  background: rgba(78, 222, 163, 0.14);
+  color: #4edea3;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #cfd6df;
+}
+
+.install-steps code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5f9;
+  font-size: 11.5px;
+}
+
+@media (max-width: 480px) {
+  .header-actions {
+    gap: 8px;
+  }
+
+  .install-trigger-label {
+    display: none;
+  }
+
+  .install-trigger-btn {
+    padding: 8px;
+  }
+}
+
+/* =========================================================
+   CONTINUOUS CLOSURE BANNER (CHRONOSTREAM)
+   ========================================================= */
+
+.continuous-closures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.continuous-closure-banner {
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 185, 66, 0.35);
+  border-radius: 10px;
+  background: rgba(245, 185, 66, 0.08);
+}
+
+.continuous-closure-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f5b942;
+}
+
+.continuous-closure-meta {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #d7dde5;
+}
+
+.continuous-closure-meta strong {
+  color: #fff3d6;
+}
+
 .auth-error {
   width: 100%;
   margin-top: 10px;

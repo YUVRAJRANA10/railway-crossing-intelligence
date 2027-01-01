@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { signInWithGoogle, logOut } from "../services/authService.js";
+import InstallAppButton from "./InstallAppButton.jsx";
 
 function CrossSenseHeader({ user }) {
   const [authLoading, setAuthLoading] = useState(false);
@@ -54,6 +55,8 @@ function CrossSenseHeader({ user }) {
       </div>
 
       <div className="header-actions">
+        <InstallAppButton />
+
         {user ? (
           <div className="user-account">
             {user.photoURL && (

@@ -233,10 +233,24 @@ function App() {
             dataComplete={data.dataComplete}
             dataWarning={data.dataWarning}
             freshness={data.freshness}
+            onCycleChanged={(payload) => {
+              setData((current) =>
+                current
+                  ? {
+                      ...current,
+                      predictionCycleId: payload.predictionCycleId,
+                      predictedState: payload.predictedState,
+                    }
+                  : current
+              );
+            }}
           />
 
           {/* Train timeline */}
-          <ChronoStream trains={data.trains || []} />
+          <ChronoStream
+            trains={data.trains || []}
+            closures={data.closures || []}
+          />
         </div>
 
         {/* Public commuter feed */}

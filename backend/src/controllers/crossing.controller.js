@@ -29,6 +29,7 @@ const {
   getActiveCycle,
   syncPredictionCycle,
 } = require("../services/predictionCycle.service");
+const { broadcastCycleChanged } = require("../services/chatSocket.service");
 
 const UPCOMING_WINDOW_HOURS = 2;
 
@@ -305,6 +306,15 @@ async function getCrossingStatus(req, res, next) {
         })
       : { cycle: await getActiveCycle(crossing._id), transitioned: false };
     const { cycle: activeCycle } = cycleResult;
+
+    if (cycleResult.transitioned) {
+      broadcastCycleChanged(String(crossing._id), {
+        crossingId: String(crossing._id),
+        predictionCycleId: activeCycle.cycleId,
+        previousCycleId: cycleResult.previousCycleId || null,
+        predictedState: activeCycle.state,
+      });
+    }
 
     const dataWarning = dataComplete
       ? null
