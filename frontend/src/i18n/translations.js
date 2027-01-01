@@ -34,6 +34,15 @@ export const TRANSLATIONS = {
     geoNotSupported: "Location is not supported on this browser.",
     geoDenied: "Allow location permission to sort by nearest crossing.",
     geoError: "Could not load nearby crossings right now.",
+    welcomeTitle: "Find Your Nearest Crossing",
+    welcomeBody:
+      "Use your current location to automatically open the closest railway crossing, or choose a city/station manually.",
+    useCurrentLocation: "Use My Location",
+    pickManually: "Pick Manually",
+    locatingNearest: "Finding nearest crossing...",
+    popularCities: "Quick cities",
+    awaySuffix: "km away",
+    tapToEnlargeMap: "Tap map to enlarge",
 
     // Crossing Status Hero
     crossingStatus: "CROSSING STATUS",
@@ -180,7 +189,7 @@ export const TRANSLATIONS = {
       {
         target: "chrono-stream",
         title: "Next 2 Hours of Trains",
-        body: "See every upcoming train and its estimated closure window (-10 min to +2 min). Back-to-back overlapping trains show a yellow Continuous Closure banner.",
+        body: "See every upcoming train and its estimated closure window (-6 min to +3 min). Back-to-back overlapping trains show a yellow Continuous Closure banner.",
       },
       {
         target: "flash-fab",
@@ -230,6 +239,15 @@ export const TRANSLATIONS = {
     geoNotSupported: "यह ब्राउज़र लोकेशन सपोर्ट नहीं करता।",
     geoDenied: "नज़दीकी क्रॉसिंग देखने के लिए लोकेशन की अनुमति दें।",
     geoError: "अभी नज़दीकी क्रॉसिंग लोड नहीं हो सकी।",
+    welcomeTitle: "अपनी सबसे नज़दीकी क्रॉसिंग चुनें",
+    welcomeBody:
+      "अपनी वर्तमान लोकेशन से सबसे पास की रेलवे क्रॉसिंग अपने-आप खोलें, या शहर/स्टेशन खुद चुनें।",
+    useCurrentLocation: "मेरी लोकेशन इस्तेमाल करें",
+    pickManually: "खुद चुनें",
+    locatingNearest: "नज़दीकी क्रॉसिंग खोज रहे हैं...",
+    popularCities: "प्रमुख शहर",
+    awaySuffix: "किमी दूर",
+    tapToEnlargeMap: "बड़ा देखने के लिए मैप पर टैप करें",
 
     // Crossing Status Hero
     crossingStatus: "क्रॉसिंग की स्थिति",
@@ -374,7 +392,7 @@ export const TRANSLATIONS = {
       {
         target: "chrono-stream",
         title: "अगले 2 घंटों की ट्रेनें",
-        body: "यहाँ हर आने वाली ट्रेन और उसका अनुमानित बंद समय (-10 से +2 मिनट) दिखता है। लगातार ट्रेनों पर पीली चेतावनी पट्टी दिखती है।",
+        body: "यहाँ हर आने वाली ट्रेन और उसका अनुमानित बंद समय (-6 से +3 मिनट) दिखता है। लगातार ट्रेनों पर पीली चेतावनी पट्टी दिखती है।",
       },
       {
         target: "flash-fab",

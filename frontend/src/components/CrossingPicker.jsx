@@ -2,25 +2,97 @@ import { useEffect, useMemo, useState } from "react";
 import { getNearbyCrossings } from "../services/crossingApi.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
-function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
+const QUICK_CITIES = [
+  "Lalru",
+  "Ambala",
+  "Patiala",
+  "Ludhiana",
+  "Jalandhar",
+  "Amritsar",
+  "Bathinda",
+];
+
+function computeHaversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+}
+
+function CrossingPicker({
+  crossings = [],
+  selectedCrossingId,
+  onSelect,
+  userCoords = null,
+  onCoordsUpdate,
+  externalOpen = false,
+  onExternalClose,
+  initialError = "",
+  hideTrigger = false,
+}) {
   const { t } = useLanguage();
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedDistrict, setSelectedDistrict] = useState("ALL");
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState("");
-  const [distanceMap, setDistanceMap] = useState({});
+  const [apiDistanceMap, setApiDistanceMap] = useState({});
+
+  const isOpen = externalOpen || internalOpen;
+
+  const closeModal = () => {
+    setInternalOpen(false);
+    setNearbyError("");
+    onExternalClose?.();
+  };
+
+  useEffect(() => {
+    if (isOpen && initialError) {
+      setNearbyError(initialError);
+    }
+  }, [isOpen, initialError]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (event) => {
-      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Escape") closeModal();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen]);
 
-  const currentCrossing = crossings.find((c) => c._id === selectedCrossingId) || crossings[0];
+  const currentCrossing =
+    crossings.find((c) => c._id === selectedCrossingId) || crossings[0];
+
+  // Auto-compute distances client-side whenever we have saved user GPS coordinates.
+  const distanceMap = useMemo(() => {
+    if (Object.keys(apiDistanceMap).length > 0) return apiDistanceMap;
+    if (!userCoords) return {};
+    const map = {};
+    for (const c of crossings) {
+      if (
+        typeof c.location?.latitude === "number" &&
+        typeof c.location?.longitude === "number"
+      ) {
+        map[c._id] = computeHaversineKm(
+          userCoords.latitude,
+          userCoords.longitude,
+          c.location.latitude,
+          c.location.longitude
+        );
+      }
+    }
+    return map;
+  }, [apiDistanceMap, userCoords, crossings]);
+
+  const activeDistanceKm =
+    currentCrossing && distanceMap[currentCrossing._id] != null
+      ? distanceMap[currentCrossing._id]
+      : null;
 
   const districts = useMemo(() => {
     const set = new Set();
@@ -76,13 +148,15 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
       async (position) => {
         try {
           const { latitude, longitude } = position.coords;
+          onCoordsUpdate?.({ latitude, longitude });
           const results = await getNearbyCrossings(latitude, longitude, 50);
           const nextMap = {};
           for (const item of results) {
             nextMap[item._id] = item.distanceKm;
           }
-          setDistanceMap(nextMap);
+          setApiDistanceMap(nextMap);
           setSelectedDistrict("ALL");
+          setQuery("");
         } catch {
           setNearbyError(t.geoError);
         } finally {
@@ -97,34 +171,41 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
     );
   }
 
-  if (crossings.length <= 1) {
+  if (crossings.length <= 1 && !externalOpen) {
     return null;
   }
 
   return (
     <>
-      <div className="crossing-picker-bar">
-        <button
-          type="button"
-          className="crossing-picker-trigger"
-          onClick={() => setIsOpen(true)}
-        >
-          <span className="crossing-picker-trigger-label">{t.changeCrossing}</span>
-          <strong className="crossing-picker-trigger-value">
-            {currentCrossing?.name || t.selectCrossing}
-            {currentCrossing?.dataSource?.stationCode
-              ? ` • ${currentCrossing.dataSource.stationCode}`
-              : ""}
-          </strong>
-          <span className="crossing-picker-chevron" aria-hidden="true">▾</span>
-        </button>
-      </div>
+      {!hideTrigger && crossings.length > 1 && (
+        <div className="crossing-picker-bar">
+          <button
+            type="button"
+            className="crossing-picker-trigger"
+            onClick={() => setInternalOpen(true)}
+          >
+            <span className="crossing-picker-trigger-label">
+              {t.changeCrossing}
+            </span>
+            <strong className="crossing-picker-trigger-value">
+              {currentCrossing?.name || t.selectCrossing}
+              {currentCrossing?.dataSource?.stationCode
+                ? ` • ${currentCrossing.dataSource.stationCode}`
+                : ""}
+              {activeDistanceKm != null ? ` • ${activeDistanceKm} km` : ""}
+            </strong>
+            <span className="crossing-picker-chevron" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+        </div>
+      )}
 
       {isOpen && (
         <div
           className="install-modal-backdrop"
           role="presentation"
-          onClick={() => setIsOpen(false)}
+          onClick={closeModal}
         >
           <div
             className="install-modal picker-modal"
@@ -145,7 +226,7 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
               <button
                 type="button"
                 className="install-close-btn"
-                onClick={() => setIsOpen(false)}
+                onClick={closeModal}
                 aria-label="Close"
               >
                 ×
@@ -172,16 +253,44 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
             </div>
 
             {nearbyError && (
-              <div className="picker-error" role="alert">{nearbyError}</div>
+              <div className="picker-error" role="alert">
+                {nearbyError}
+              </div>
             )}
 
-            {districts.length > 2 && (
+            <div className="picker-chips" aria-label={t.popularCities}>
+              {QUICK_CITIES.map((cityName) => (
+                <button
+                  key={cityName}
+                  type="button"
+                  className={`picker-chip ${
+                    query.trim().toLowerCase() === cityName.toLowerCase()
+                      ? "active"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    setSelectedDistrict("ALL");
+                    setQuery(
+                      query.trim().toLowerCase() === cityName.toLowerCase()
+                        ? ""
+                        : cityName
+                    );
+                  }}
+                >
+                  {cityName}
+                </button>
+              ))}
+            </div>
+
+            {districts.length > 2 && districts.length <= 12 && (
               <div className="picker-chips">
                 {districts.map((dist) => (
                   <button
                     key={dist}
                     type="button"
-                    className={`picker-chip ${selectedDistrict === dist ? "active" : ""}`}
+                    className={`picker-chip ${
+                      selectedDistrict === dist ? "active" : ""
+                    }`}
                     onClick={() => setSelectedDistrict(dist)}
                   >
                     {dist === "ALL" ? t.allDistricts : dist}
@@ -211,16 +320,20 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
                       <button
                         key={item._id}
                         type="button"
-                        className={`picker-item ${isSelected ? "selected" : ""}`}
+                        className={`picker-item ${
+                          isSelected ? "selected" : ""
+                        }`}
                         onClick={() => {
                           onSelect(item);
-                          setIsOpen(false);
+                          closeModal();
                         }}
                       >
                         <div className="picker-item-main">
                           <span className="picker-item-name">
                             {item.name}
-                            {item.gateNumber ? ` (${t.gateWord} ${item.gateNumber})` : ""}
+                            {item.gateNumber
+                              ? ` (${t.gateWord} ${item.gateNumber})`
+                              : ""}
                           </span>
                           {subtitle && (
                             <span className="picker-item-meta">{subtitle}</span>

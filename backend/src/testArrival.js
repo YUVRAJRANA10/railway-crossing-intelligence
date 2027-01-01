@@ -33,13 +33,13 @@ test("Scenario 1: On-time train (delayArrival = 0)", () => {
   assert.ok(closure);
   assert.strictEqual(
     closure.start.toISOString(),
-    "2026-11-15T13:50:00.000Z",
-    "Should close 10 min before arrival"
+    "2026-11-15T13:54:00.000Z",
+    "Should close 6 min before arrival"
   );
   assert.strictEqual(
     closure.end.toISOString(),
-    "2026-11-15T14:02:00.000Z",
-    "Should clear 2 min after arrival"
+    "2026-11-15T14:03:00.000Z",
+    "Should clear 3 min after arrival"
   );
 });
 
@@ -62,13 +62,13 @@ test("Scenario 2: Delayed train (delayArrival = 45 min)", () => {
   assert.ok(closure);
   assert.strictEqual(
     closure.start.toISOString(),
-    "2026-11-15T14:35:00.000Z",
-    "Should close 10 min before updated 14:45 arrival"
+    "2026-11-15T14:39:00.000Z",
+    "Should close 6 min before updated 14:45 arrival"
   );
   assert.strictEqual(
     closure.end.toISOString(),
-    "2026-11-15T14:47:00.000Z",
-    "Should clear 2 min after updated 14:45 arrival"
+    "2026-11-15T14:48:00.000Z",
+    "Should clear 3 min after updated 14:45 arrival"
   );
 });
 
@@ -91,11 +91,11 @@ test("Scenario 3: Early train (delayArrival = -10 min)", () => {
   assert.ok(closure);
   assert.strictEqual(
     closure.start.toISOString(),
-    "2026-11-15T13:40:00.000Z"
+    "2026-11-15T13:44:00.000Z"
   );
   assert.strictEqual(
     closure.end.toISOString(),
-    "2026-11-15T13:52:00.000Z"
+    "2026-11-15T13:53:00.000Z"
   );
 });
 
@@ -119,11 +119,11 @@ test("Scenario 4: Actual arrival available (prefers actual over delay/schedule)"
   assert.ok(closure);
   assert.strictEqual(
     closure.start.toISOString(),
-    "2026-11-15T14:12:00.000Z"
+    "2026-11-15T14:16:00.000Z"
   );
   assert.strictEqual(
     closure.end.toISOString(),
-    "2026-11-15T14:24:00.000Z"
+    "2026-11-15T14:25:00.000Z"
   );
 });
 
@@ -305,11 +305,11 @@ test("Scenario 10: Approaching train full integration", () => {
   assert.ok(closure);
   assert.strictEqual(
     closure.start.toISOString(),
-    "2026-11-15T14:05:00.000Z"
+    "2026-11-15T14:09:00.000Z"
   );
   assert.strictEqual(
     closure.end.toISOString(),
-    "2026-11-15T14:17:00.000Z"
+    "2026-11-15T14:18:00.000Z"
   );
 });
 
@@ -319,8 +319,8 @@ test("Scenario 11: Clearance buffer preservation (arrived 1 min ago, closure sti
 
   const closure = calculateClosureWindow(arrival);
   assert.ok(closure);
-  assert.strictEqual(closure.start.toISOString(), "2026-11-15T14:00:00.000Z");
-  assert.strictEqual(closure.end.toISOString(), "2026-11-15T14:12:00.000Z");
+  assert.strictEqual(closure.start.toISOString(), "2026-11-15T14:04:00.000Z");
+  assert.strictEqual(closure.end.toISOString(), "2026-11-15T14:13:00.000Z");
 
   // Old logic (arrival < now) would have dropped it.
   assert.strictEqual(arrival < now, true, "Arrival is in the past");

@@ -119,14 +119,14 @@ const crossingSchema = new mongoose.Schema(
     // Optional per-crossing closure buffer calibration (minutes before/after station ETA).
     closureBufferBefore: {
       type: Number,
-      default: 10,
+      default: 6,
       min: 1,
       max: 30,
     },
 
     closureBufferAfter: {
       type: Number,
-      default: 2,
+      default: 3,
       min: 1,
       max: 20,
     },

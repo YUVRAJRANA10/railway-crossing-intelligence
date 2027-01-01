@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 
 import { auth } from "./firebase.js";
@@ -9,6 +9,7 @@ import CrossingStatusHero from "./components/CrossingStatusHero.jsx";
 import ChronoStream from "./components/ChronoStream.jsx";
 import CrossingMapButton from "./components/CrossingMapButton.jsx";
 import CrossingPicker from "./components/CrossingPicker.jsx";
+import LocationWelcome from "./components/LocationWelcome.jsx";
 import PeakHoursCard from "./components/PeakHoursCard.jsx";
 import SpotlightTour, { hasCompletedTour } from "./components/SpotlightTour.jsx";
 import { useLanguage } from "./i18n/LanguageContext.jsx";
@@ -20,6 +21,35 @@ import {
 
 import "./App.css";
 
+const LAST_CROSSING_KEY = "crosssense_last_crossing_id";
+const USER_COORDS_KEY = "crosssense_user_coords";
+
+function loadSavedCoords() {
+  try {
+    const raw = window.localStorage.getItem(USER_COORDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed?.latitude === "number" &&
+      typeof parsed?.longitude === "number"
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return null;
+}
+
+function saveUserCoords(coords) {
+  if (!coords) return;
+  try {
+    window.localStorage.setItem(USER_COORDS_KEY, JSON.stringify(coords));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 function App() {
   const { t } = useLanguage();
 
@@ -30,15 +60,38 @@ function App() {
   // Onboarding spotlight tour state
   const [tourOpen, setTourOpen] = useState(false);
 
-  // Crossing state
+  // Crossing & location state
   const [crossings, setCrossings] = useState([]);
   const [selectedCrossingId, setSelectedCrossingId] = useState("");
+  const [needsLocationChoice, setNeedsLocationChoice] = useState(false);
+  const [welcomePickerOpen, setWelcomePickerOpen] = useState(false);
+  const [welcomePickerError, setWelcomePickerError] = useState("");
+  const [userCoords, setUserCoords] = useState(loadSavedCoords);
 
   // Crossing status state
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const hasStatus = useRef(false);
+
+  const handleSelectCrossing = (crossing, coords = null) => {
+    if (!crossing?._id) return;
+    if (coords) {
+      setUserCoords(coords);
+      saveUserCoords(coords);
+    }
+    setNeedsLocationChoice(false);
+    setWelcomePickerOpen(false);
+    setWelcomePickerError("");
+    setSelectedCrossingId(crossing._id);
+    try {
+      window.localStorage.setItem(LAST_CROSSING_KEY, crossing._id);
+    } catch {
+      // Ignore storage errors.
+    }
+    if (crossing.slug) {
+      window.history.replaceState(null, "", `/c/${crossing.slug}`);
+    }
+  };
 
   // Restore the Firebase authentication session.
   useEffect(() => {
@@ -57,7 +110,7 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // Load available crossings from MongoDB.
+  // Load available crossings from MongoDB without calling RailRadar on any random station.
   useEffect(() => {
     let cancelled = false;
 
@@ -76,41 +129,42 @@ function App() {
           throw new Error("No active railway crossings are available.");
         }
 
-        setSelectedCrossingId((currentId) => {
-          const stillExists = crossingList.some(
-            (crossing) => crossing._id === currentId
+        // 1. Honor shareable URL deep link (/c/<slug>) first.
+        const match = window.location.pathname.match(/^\/c\/([^/]+)\/?$/i);
+        if (match) {
+          const urlSlug = decodeURIComponent(match[1]).toLowerCase();
+          const bySlug = crossingList.find(
+            (crossing) => crossing.slug?.toLowerCase() === urlSlug
           );
-          if (stillExists) return currentId;
-
-          // 1. Check shareable URL deep link (/c/<slug>)
-          const match = window.location.pathname.match(/^\/c\/([^/]+)\/?$/i);
-          if (match) {
-            const urlSlug = decodeURIComponent(match[1]).toLowerCase();
-            const bySlug = crossingList.find(
-              (crossing) => crossing.slug?.toLowerCase() === urlSlug
-            );
-            if (bySlug) return bySlug._id;
+          if (bySlug) {
+            setSelectedCrossingId(bySlug._id);
+            return;
           }
+        }
 
-          // 2. Restore last-visited crossing from localStorage
-          try {
-            const savedId = window.localStorage.getItem("crosssense_last_crossing_id");
-            if (savedId && crossingList.some((c) => c._id === savedId)) {
-              return savedId;
-            }
-          } catch {
-            // Ignore storage errors.
+        // 2. Returning visitor: restore last-visited crossing instantly.
+        try {
+          const savedId = window.localStorage.getItem(LAST_CROSSING_KEY);
+          if (savedId && crossingList.some((c) => c._id === savedId)) {
+            setSelectedCrossingId(savedId);
+            return;
           }
+        } catch {
+          // Ignore storage errors.
+        }
 
-          // 3. Default to first active crossing
-          return crossingList[0]._id;
-        });
+        // 3. Single crossing available: just open it directly.
+        if (crossingList.length === 1) {
+          setSelectedCrossingId(crossingList[0]._id);
+          return;
+        }
+
+        // 4. First-time visitor on "/": ask for location / crossing BEFORE spending RailRadar quota!
+        setNeedsLocationChoice(true);
+        setLoading(false);
       } catch (err) {
         if (!cancelled) {
           setError(err.message || "Failed to load railway crossings.");
-        }
-      } finally {
-        if (!cancelled) {
           setLoading(false);
         }
       }
@@ -123,8 +177,7 @@ function App() {
     };
   }, []);
 
-  // Refresh status periodically. RailRadar responses remain served from the
-  // backend's existing 15-minute cache, so this does not raise provider usage.
+  // Load train information whenever the selected crossing changes.
   useEffect(() => {
     if (!selectedCrossingId) {
       return;
@@ -134,40 +187,44 @@ function App() {
 
     async function loadCrossingStatus() {
       try {
+        setLoading(true);
+        setError(null);
+        setData(null);
+
         const response = await getCrossingStatus(selectedCrossingId);
+
         if (!cancelled) {
           setData(response);
-          setError(null);
-          hasStatus.current = true;
         }
       } catch (err) {
-        if (!cancelled && !hasStatus.current) {
+        if (!cancelled) {
           setError(err.message || "Failed to load crossing status.");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
     loadCrossingStatus();
-    const refreshTimer = window.setInterval(loadCrossingStatus, 60_000);
 
     return () => {
       cancelled = true;
-      window.clearInterval(refreshTimer);
     };
   }, [selectedCrossingId]);
 
-  // Auto-launch the live spotlight tour once for first-time visitors (signed-in or anonymous).
+  // Auto-launch the live spotlight tour once for first-time visitors after their crossing loads.
   useEffect(() => {
-    if (!authReady || loading || error || !data?.crossing) return;
+    if (!authReady || loading || error || needsLocationChoice || !data?.crossing) {
+      return;
+    }
     if (hasCompletedTour()) return;
 
     const timer = window.setTimeout(() => setTourOpen(true), 450);
     return () => window.clearTimeout(timer);
-  }, [authReady, loading, error, data?.crossing]);
+  }, [authReady, loading, error, needsLocationChoice, data?.crossing]);
 
-  // Wait until Firebase restores the user's session.
   if (!authReady) {
     return (
       <main className="app-shell">
@@ -179,7 +236,42 @@ function App() {
     );
   }
 
-  // Show the dashboard loading state.
+  // First-time visitor location selector (runs before any RailRadar API call!).
+  if (needsLocationChoice && !selectedCrossingId) {
+    return (
+      <main className="app-shell">
+        <div className="dashboard">
+          <CrossSenseHeader user={user} />
+          <LocationWelcome
+            onSelectCrossing={handleSelectCrossing}
+            onOpenManualPicker={(coords = null, errMsg = "") => {
+              if (coords) {
+                setUserCoords(coords);
+                saveUserCoords(coords);
+              }
+              setWelcomePickerError(errMsg || "");
+              setWelcomePickerOpen(true);
+            }}
+          />
+          <CrossingPicker
+            crossings={crossings}
+            selectedCrossingId={selectedCrossingId}
+            onSelect={handleSelectCrossing}
+            userCoords={userCoords}
+            onCoordsUpdate={(coords) => {
+              setUserCoords(coords);
+              saveUserCoords(coords);
+            }}
+            externalOpen={welcomePickerOpen}
+            onExternalClose={() => setWelcomePickerOpen(false)}
+            initialError={welcomePickerError}
+            hideTrigger
+          />
+        </div>
+      </main>
+    );
+  }
+
   if (loading) {
     return (
       <main className="app-shell">
@@ -191,7 +283,6 @@ function App() {
     );
   }
 
-  // Show connection errors.
   if (error) {
     return (
       <main className="app-shell">
@@ -202,10 +293,7 @@ function App() {
 
           <p>{error}</p>
 
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-          >
+          <button type="button" onClick={() => window.location.reload()}>
             {t.retry}
           </button>
         </div>
@@ -218,8 +306,6 @@ function App() {
   }
 
   const activeCrossing = data.crossing;
-
-  // Use the database ID consistently for reports and messages.
   const crossingId = activeCrossing._id || activeCrossing.id;
 
   return (
@@ -228,39 +314,37 @@ function App() {
         {/* Header with Google sign-in / user account */}
         <CrossSenseHeader user={user} onStartTour={() => setTourOpen(true)} />
 
-        {/* Current crossing information */}
-        <div className="location-label">
-          <span>{activeCrossing.name.toUpperCase()}</span>
-          {activeCrossing.gateNumber && (
-            <>
-              <span>•</span>
-              <span>
-                {t.gateWord} {activeCrossing.gateNumber}
-              </span>
-            </>
-          )}
-          <span>•</span>
-          <span>{data.station?.code || t.stationFallback}</span>
+        {/* Crossing identity bar + visible mini-map thumbnail in top corner */}
+        <div className="crossing-top-strip">
+          <div className="location-label crossing-top-label">
+            <span>{activeCrossing.name.toUpperCase()}</span>
+            {activeCrossing.gateNumber && (
+              <>
+                <span>•</span>
+                <span>
+                  {t.gateWord} {activeCrossing.gateNumber}
+                </span>
+              </>
+            )}
+            <span>•</span>
+            <span>{data.station?.code || t.stationFallback}</span>
+          </div>
+
           <CrossingMapButton
             crossing={activeCrossing}
             stationCode={data.station?.code}
           />
         </div>
 
-        {/* Searchable crossing picker (Nearest to me + District filters + Search) */}
+        {/* Searchable crossing picker (auto-sorted by distance when GPS is known) */}
         <CrossingPicker
           crossings={crossings}
           selectedCrossingId={selectedCrossingId}
-          onSelect={(crossing) => {
-            setSelectedCrossingId(crossing._id);
-            try {
-              window.localStorage.setItem("crosssense_last_crossing_id", crossing._id);
-            } catch {
-              // Ignore storage errors.
-            }
-            if (crossing.slug) {
-              window.history.replaceState(null, "", `/c/${crossing.slug}`);
-            }
+          onSelect={handleSelectCrossing}
+          userCoords={userCoords}
+          onCoordsUpdate={(coords) => {
+            setUserCoords(coords);
+            saveUserCoords(coords);
           }}
         />
 

@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 
-function buildOsmEmbedUrl(lat, lon) {
-  const deltaLat = 0.0045;
-  const deltaLon = 0.0065;
+function buildOsmEmbedUrl(lat, lon, deltaLat = 0.0045, deltaLon = 0.0065) {
   const bbox = [
     (lon - deltaLon).toFixed(6),
     (lat - deltaLat).toFixed(6),
@@ -47,21 +45,20 @@ function CrossingMapButton({ crossing, stationCode }) {
     <>
       <button
         type="button"
-        className="map-pin-trigger"
+        className="mini-map-thumb"
         onClick={() => setIsOpen(true)}
-        title={t.viewOnMap}
+        title={t.tapToEnlargeMap}
         aria-label={t.viewOnMap}
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinejoin="round"
-          />
-          <circle cx="12" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.8" />
-        </svg>
-        <span>{t.mapBtn}</span>
+        <iframe
+          className="mini-map-iframe"
+          title={`${crossing.name} preview`}
+          src={buildOsmEmbedUrl(lat, lon, 0.0028, 0.004)}
+          loading="lazy"
+          tabIndex={-1}
+          referrerPolicy="no-referrer-when-downgrade"
+        />
+        <span className="mini-map-expand" aria-hidden="true">⤢</span>
       </button>
 
       {isOpen && (

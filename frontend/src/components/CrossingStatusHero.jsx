@@ -222,7 +222,7 @@ function CrossingStatusHero({
         (arrival - now) / 60000
       );
 
-      if (minutesUntil <= 10 && minutesUntil >= 0) {
+      if (minutesUntil <= 12 && minutesUntil >= 0) {
         return {
           type: "closing",
           label: t.closingSoon,

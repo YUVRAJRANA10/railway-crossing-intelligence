@@ -1,5 +1,5 @@
-const CLOSURE_BUFFER_BEFORE = 10;
-const CLEARANCE_BUFFER_AFTER = 2;
+const CLOSURE_BUFFER_BEFORE = 6;
+const CLEARANCE_BUFFER_AFTER = 3;
 
 function calculateClosureWindow(target, options = {}) {
   const bufferBefore = options.bufferBefore ?? CLOSURE_BUFFER_BEFORE;
