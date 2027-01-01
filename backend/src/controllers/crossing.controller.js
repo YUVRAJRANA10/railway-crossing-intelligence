@@ -426,8 +426,11 @@ async function getAllCrossings(req, res, next) {
     }
 
     const crossings = await Crossing.find(filter)
+      .select(
+        "name slug gateNumber state district city area roadName corridor trackCount location source dataSource"
+      )
       .sort({ state: 1, district: 1, name: 1 })
-      .limit(200)
+      .limit(2000)
       .lean();
 
     res.json({

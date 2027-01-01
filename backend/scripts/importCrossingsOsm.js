@@ -185,7 +185,7 @@ async function main() {
     : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.target;`;
 
   const crossingsQL = `
-    [out:json][timeout:90];
+    [out:json][timeout:120];
     ${headerArea}
     node["railway"="level_crossing"]${areaFilter}->.g;
     way(bn.g)->.w;
@@ -193,16 +193,25 @@ async function main() {
     out body;
   `;
 
-  // Fetch stations from the same region (+ slightly larger buffer for border crossings).
+  // Fetch stations from the target state + nearby border states (for edge crossings).
   const stationFilter = args.near
     ? `(around:${Math.round((args.near.radiusKm + 15) * 1000)},${args.near.lat},${args.near.lon})`
-    : `(area.pb)`;
+    : `(area.st_all)`;
   const stationHeader = args.near
     ? ""
-    : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.pb;`;
+    : args.state === "IN-PB"
+    ? `(
+        area["ISO3166-2"="IN-PB"]["admin_level"="4"];
+        area["ISO3166-2"="IN-CH"]["admin_level"="4"];
+        area["ISO3166-2"="IN-HR"]["admin_level"="4"];
+        area["ISO3166-2"="IN-HP"]["admin_level"="4"];
+        area["ISO3166-2"="IN-RJ"]["admin_level"="4"];
+        area["ISO3166-2"="IN-JK"]["admin_level"="4"];
+      )->.st_all;`
+    : `area["ISO3166-2"="${args.state}"]["admin_level"="4"]->.st_all;`;
 
   const stationsQL = `
-    [out:json][timeout:90];
+    [out:json][timeout:120];
     ${stationHeader}
     (
       node["railway"="station"]${stationFilter};
@@ -368,31 +377,43 @@ async function main() {
   }
 
   await mongoose.connect(process.env.MONGODB_URI);
-  let inserted = 0;
-  let skippedVerified = 0;
+  // Also skip candidates matching any existing verified crossing within ~150m.
+  const verifiedDocs = await Crossing.find({ source: "verified" })
+    .select("location osmId")
+    .lean();
 
-  for (const doc of candidates) {
-    // Never overwrite an already-verified crossing near the same coordinates (within 150m).
-    const existingNearbyVerified = await Crossing.findOne({
-      source: "verified",
-      "location.latitude": { $gte: doc.location.latitude - 0.0015, $lte: doc.location.latitude + 0.0015 },
-      "location.longitude": { $gte: doc.location.longitude - 0.0015, $lte: doc.location.longitude + 0.0015 },
-    }).lean();
-
-    if (existingNearbyVerified) {
-      skippedVerified += 1;
-      continue;
-    }
-
-    await Crossing.findOneAndUpdate(
-      { osmId: doc.osmId },
-      { $setOnInsert: doc },
-      { upsert: true, new: true }
+  const filteredCandidates = candidates.filter((doc) => {
+    if (verifiedDocs.some((v) => v.osmId === doc.osmId)) return false;
+    const tooCloseToVerified = verifiedDocs.some(
+      (v) =>
+        typeof v.location?.latitude === "number" &&
+        typeof v.location?.longitude === "number" &&
+        haversineMeters(
+          v.location.latitude,
+          v.location.longitude,
+          doc.location.latitude,
+          doc.location.longitude
+        ) <= 150
     );
-    inserted += 1;
-  }
+    return !tooCloseToVerified;
+  });
 
-  console.log(`Upsert complete: ${inserted} processed, ${skippedVerified} skipped (verified crossing nearby).`);
+  const ops = filteredCandidates.map((doc) => ({
+    updateOne: {
+      filter: { osmId: doc.osmId },
+      update: { $setOnInsert: doc },
+      upsert: true,
+    },
+  }));
+
+  if (ops.length > 0) {
+    const bulkRes = await Crossing.bulkWrite(ops, { ordered: false });
+    console.log(
+      `Bulk upsert complete: ${bulkRes.upsertedCount} inserted, ${bulkRes.matchedCount} already existed (untouched).`
+    );
+  } else {
+    console.log("No candidates to upsert.");
+  }
   await mongoose.disconnect();
 }
 

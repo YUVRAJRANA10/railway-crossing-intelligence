@@ -194,43 +194,50 @@ function CrossingPicker({ crossings = [], selectedCrossingId, onSelect }) {
               {filtered.length === 0 ? (
                 <div className="picker-empty">{t.pickerEmpty}</div>
               ) : (
-                filtered.map((item) => {
-                  const isSelected = item._id === selectedCrossingId;
-                  const dist = distanceMap[item._id];
-                  const subtitle = [
-                    item.area,
-                    item.city,
-                    item.district,
-                    item.dataSource?.stationCode,
-                  ]
-                    .filter(Boolean)
-                    .join(" • ");
+                <>
+                  {filtered.slice(0, 60).map((item) => {
+                    const isSelected = item._id === selectedCrossingId;
+                    const dist = distanceMap[item._id];
+                    const subtitle = [
+                      item.area,
+                      item.city,
+                      item.district,
+                      item.dataSource?.stationCode,
+                    ]
+                      .filter(Boolean)
+                      .join(" • ");
 
-                  return (
-                    <button
-                      key={item._id}
-                      type="button"
-                      className={`picker-item ${isSelected ? "selected" : ""}`}
-                      onClick={() => {
-                        onSelect(item);
-                        setIsOpen(false);
-                      }}
-                    >
-                      <div className="picker-item-main">
-                        <span className="picker-item-name">
-                          {item.name}
-                          {item.gateNumber ? ` (${t.gateWord} ${item.gateNumber})` : ""}
-                        </span>
-                        {subtitle && (
-                          <span className="picker-item-meta">{subtitle}</span>
+                    return (
+                      <button
+                        key={item._id}
+                        type="button"
+                        className={`picker-item ${isSelected ? "selected" : ""}`}
+                        onClick={() => {
+                          onSelect(item);
+                          setIsOpen(false);
+                        }}
+                      >
+                        <div className="picker-item-main">
+                          <span className="picker-item-name">
+                            {item.name}
+                            {item.gateNumber ? ` (${t.gateWord} ${item.gateNumber})` : ""}
+                          </span>
+                          {subtitle && (
+                            <span className="picker-item-meta">{subtitle}</span>
+                          )}
+                        </div>
+                        {dist != null && (
+                          <span className="picker-item-dist">{dist} km</span>
                         )}
-                      </div>
-                      {dist != null && (
-                        <span className="picker-item-dist">{dist} km</span>
-                      )}
-                    </button>
-                  );
-                })
+                      </button>
+                    );
+                  })}
+                  {filtered.length > 60 && (
+                    <div className="picker-empty">
+                      Showing 60 of {filtered.length} — search or tap Nearest to narrow down.
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
